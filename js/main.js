@@ -103,7 +103,7 @@ let elf;
 const npcs = [];
 
 // 이름별 특별 의상 (elf.js 의 COSTUMES)
-const NPC_COSTUMES = { 봉구리: 'rudolph', 라비나: 'snowqueen', 마중배: 'poop' };
+const NPC_COSTUMES = { 라온: 'santa', 봉구리: 'rudolph', 라비나: 'snowqueen', 시쟁이: 'ginger', 마중배: 'poop' };
 const NPC_NAMES = ['라온', '봉구리', '라비나', '시쟁이', '마중배'];
 
 async function build() {

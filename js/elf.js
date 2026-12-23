@@ -363,6 +363,122 @@ COSTUMES.poop = {
   },
 };
 
+// 라온: 산타 할아버지
+COSTUMES.santa = {
+  outfit: { body: '#c8102e', hat: '#c8102e', legs: '#c8102e' },
+  dress(elf) {
+    const u = elf.userData;
+    const red = new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.7 });
+    const fur = new THREE.MeshStandardMaterial({ color: '#f7f7f2', roughness: 1 });
+    const black = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.35 });
+    const gold = new THREE.MeshStandardMaterial({ color: '#f2c14e', metalness: 1, roughness: 0.25 });
+    // 수염과 콧수염
+    const beard = part(new THREE.SphereGeometry(0.27, 18, 14), fur, u.head, 0, -0.2, 0.15);
+    beard.scale.set(1.1, 1.05, 0.7);
+    for (const s of [1, -1]) {
+      const m = part(new THREE.CapsuleGeometry(0.045, 0.12, 4, 8), fur, u.head, s * 0.08, -0.08, 0.3);
+      m.rotation.z = s * 1.2;
+    }
+    // 금테 안경
+    for (const s of [1, -1]) part(new THREE.TorusGeometry(0.065, 0.012, 6, 18), gold, u.head, s * 0.11, 0.03, 0.31);
+    part(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 6), gold, u.head, 0, 0.04, 0.32).rotation.z = Math.PI / 2;
+    // 둥근 배, 벨트, 털 장식
+    part(new THREE.SphereGeometry(0.36, 20, 16), red, u.body, 0, 0.98, 0.08);
+    const belt = part(new THREE.TorusGeometry(0.36, 0.06, 8, 28), black, u.body, 0, 0.86, 0.05);
+    belt.rotation.x = Math.PI / 2;
+    const buckle = part(new THREE.BoxGeometry(0.2, 0.15, 0.04), gold, u.body, 0, 0.86, 0.42);
+    part(new THREE.BoxGeometry(0.12, 0.08, 0.05), black, buckle, 0, 0, 0.005);
+    const hem = part(new THREE.TorusGeometry(0.4, 0.07, 8, 28), fur, u.body, 0, 0.6, 0);
+    hem.rotation.x = Math.PI / 2;
+    for (let i = 0; i < 2; i++) part(new THREE.SphereGeometry(0.04, 8, 6), fur, u.body, 0, 1.12 + i * 0.13, 0.4 - i * 0.05);
+    // 선물 자루
+    const sack = part(new THREE.SphereGeometry(0.38, 16, 12), new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 1 }), u.body, 0, 1.05, -0.48);
+    sack.scale.set(1, 1.15, 0.8);
+    const cols = ['#2d7d46', '#2559c9', '#f2c14e'];
+    cols.forEach((c, i) => {
+      const g = part(new THREE.BoxGeometry(0.16, 0.16, 0.16), new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }), u.body, (i - 1) * 0.14, 1.5, -0.5);
+      g.rotation.set(0.3 * i, i, 0.2);
+    });
+    let t = 0;
+    u.extra = (dt, p, speed) => {
+      t += dt;
+      sack.rotation.z = Math.sin(p) * 0.08 * speed;
+    };
+  },
+};
+
+// 시쟁이: 진저브레드 쿠키
+COSTUMES.ginger = {
+  outfit: { body: '#b5713a', hat: '#b5713a', legs: '#b5713a' },
+  dress(elf) {
+    const u = elf.userData;
+    u.hat.visible = false;
+    u.mats.skin.color.set('#c47f45');
+    u.mats.cheek.color.set('#ff5a6e');
+    const icing = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+    const zigzag = (w, h, n, y, z, parent) => {
+      const pts = [];
+      for (let i = 0; i <= n; i++) pts.push(new THREE.Vector3(-w / 2 + (i / n) * w, i % 2 ? h : -h, 0));
+      return part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 8, 0.018, 6), icing, parent, 0, y, z);
+    };
+    // 머리 아이싱 (이마 물결, 정수리 소용돌이)
+    zigzag(0.32, 0.025, 8, 0.2, 0.25, u.head).rotation.x = -0.6;
+    const curl = part(new THREE.TorusGeometry(0.06, 0.02, 6, 16, Math.PI * 1.6), icing, u.head, 0, 0.33, 0);
+    curl.rotation.x = Math.PI / 2;
+    // 몸통 아이싱과 젤리 단추
+    zigzag(0.5, 0.03, 10, 0.68, 0.33, u.body);
+    zigzag(0.34, 0.025, 8, 1.2, 0.2, u.body);
+    ['#e8203a', '#2fbf5a', '#e8203a'].forEach((c, i) => {
+      const gum = part(new THREE.SphereGeometry(0.055, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: c, roughness: 0.15, metalness: 0.1 }), u.body, 0, 0.95 + i * 0.12, 0.31 - i * 0.03);
+      gum.rotation.x = Math.PI / 2;
+    });
+    // 리본 넥타이
+    for (const s of [1, -1]) {
+      const b = part(new THREE.ConeGeometry(0.06, 0.12, 4), new THREE.MeshStandardMaterial({ color: '#e8203a', roughness: 0.5 }), u.body, s * 0.06, 1.28, 0.16);
+      b.rotation.z = s * Math.PI / 2;
+    }
+    // 손목·발목 아이싱
+    for (const sh of u.arms) zigzag(0.16, 0.015, 6, -0.32, 0.08, sh);
+    for (const hip of u.legs) zigzag(0.18, 0.015, 6, -0.38, 0.11, hip);
+    // 사탕 지팡이 (오른손)
+    const stripe = canvasStripe();
+    const cane = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.25, 0), new THREE.Vector3(0, 0.25, 0), new THREE.Vector3(0, 0.42, 0),
+      new THREE.Vector3(0.06, 0.52, 0), new THREE.Vector3(0.15, 0.52, 0), new THREE.Vector3(0.2, 0.42, 0),
+    ]);
+    const caneG = new THREE.Group();
+    caneG.position.set(0.07, -0.44, 0.04);
+    caneG.rotation.x = -0.4;
+    u.arms[0].add(caneG);
+    part(new THREE.TubeGeometry(cane, 40, 0.035, 10), new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.25 }), caneG);
+  },
+};
+
+let _stripe;
+function canvasStripe() {
+  if (_stripe) return _stripe;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 128, 32);
+  g.fillStyle = '#e8203a';
+  for (let x = -32; x < 160; x += 32) {
+    g.beginPath();
+    g.moveTo(x, 32);
+    g.lineTo(x + 14, 32);
+    g.lineTo(x + 30, 0);
+    g.lineTo(x + 16, 0);
+    g.fill();
+  }
+  _stripe = new THREE.CanvasTexture(c);
+  _stripe.colorSpace = THREE.SRGBColorSpace;
+  _stripe.wrapS = _stripe.wrapT = THREE.RepeatWrapping;
+  _stripe.repeat.set(6, 1);
+  return _stripe;
+}
+
 export function makeCostumedElf(name, skin) {
   const c = COSTUMES[name];
   const elf = makeElf(c.outfit, skin);

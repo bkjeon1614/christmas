@@ -259,6 +259,13 @@ export function createEffects(scene, audio) {
       return true;
     },
     sendLetter,
+    sparkle(pos, color, n = 40) {
+      for (let i = 0; i < n; i++) {
+        const u = Math.random() * 2 - 1, a = Math.random() * TAU, s = Math.sqrt(1 - u * u);
+        const sp = 2.5 + Math.random() * 3.5;
+        parts.emit(pos, tmpV.set(s * Math.cos(a) * sp, Math.abs(u) * sp + 1.5, s * Math.sin(a) * sp), color, 0.7 + Math.random() * 0.5, { drag: 2.2, grav: 5 });
+      }
+    },
     update(dt, t) {
       // 로켓
       for (let i = rockets.length - 1; i >= 0; i--) {

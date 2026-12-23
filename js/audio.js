@@ -285,6 +285,26 @@ export function createAudio() {
       if (!ctx) return;
       noise(ctx.currentTime, 0.09, { type: 'bandpass', freq: 1400 + Math.random() * 900, q: 0.9, vel: 0.06, dest: sfxBus });
     },
+    blip(kind) {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      if (kind === 'good') bell(t, 88, 0.12, 0.6, sfxBus);
+      else if (kind === 'great') [88, 92, 95, 100].forEach((m, i) => bell(t + i * 0.06, m, 0.12, 0.9, sfxBus));
+      else if (kind === 'tick') bell(t, 81, 0.1, 0.4, sfxBus);
+      else if (kind === 'miss') noise(t, 0.18, { type: 'lowpass', freq: 900, vel: 0.12, dest: sfxBus });
+      else {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.setValueAtTime(180, t);
+        o.frequency.exponentialRampToValueAtTime(70, t + 0.25);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+        o.connect(g).connect(sfxBus);
+        o.start(t);
+        o.stop(t + 0.32);
+      }
+    },
     jump() {
       if (!ctx) return;
       bell(ctx.currentTime, 91, 0.06, 0.4, sfxBus);

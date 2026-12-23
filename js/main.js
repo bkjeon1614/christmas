@@ -10,6 +10,7 @@ import { createSnow } from './snow.js';
 import { makeElf, makeCostumedElf, animateElf, recolorElf, ELF_OUTFITS, SKINS } from './elf.js';
 import { createEffects } from './effects.js';
 import { createAudio } from './audio.js';
+import { createMinigames } from './minigames.js';
 import { heightAt, labelSprite, seeded } from './util.js';
 import {
   el, openModal, closeModal, isModalOpen, toast, showCard, decodeCard, cardLink, CARD_DESIGNS, LIMITS, store,
@@ -88,7 +89,7 @@ resize();
 
 /* ================================================================ 마을 */
 const audio = createAudio();
-let world, snow, effects;
+let world, snow, effects, minigames;
 const player = {
   pos: new THREE.Vector3(2, 0, 12),
   vel: new THREE.Vector3(),
@@ -122,6 +123,10 @@ async function build() {
   snow = createSnow(lowQuality ? 4000 : 12000);
   scene.add(snow.points);
   effects = createEffects(scene, audio);
+  minigames = createMinigames({
+    scene, camera, world, player, cam, effects, audio,
+    setFacing: (a) => { player.facing = a; },
+  });
   const wishes = store.get('wishes', []);
   effects.restoreLanterns(Math.min(40, 14 + wishes.length));
 
@@ -166,6 +171,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape') closeModal();
     return;
   }
+  if (e.code === 'Escape' && minigames.active) { minigames.quit(); return; }
   keys.add(e.code);
   if (e.code === 'Space') { e.preventDefault(); jump(); }
   if (e.code === 'KeyE' || e.code === 'Enter') doAction();
@@ -178,7 +184,7 @@ addEventListener('blur', () => keys.clear());
 let drag = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (drag) return;
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -189,7 +195,14 @@ canvas.addEventListener('pointermove', (e) => {
   drag.x = e.clientX;
   drag.y = e.clientY;
 });
-const endDrag = (e) => { if (drag?.id === e.pointerId) drag = null; };
+const endDrag = (e) => {
+  if (drag?.id !== e.pointerId) return;
+  // 거의 움직이지 않은 짧은 터치·클릭은 미니게임 입력(눈덩이 던지기)으로 본다
+  if (e.type === 'pointerup' && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8 && performance.now() - drag.t < 450) {
+    minigames?.tap(e.clientX, e.clientY);
+  }
+  drag = null;
+};
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('wheel', (e) => {
@@ -267,6 +280,9 @@ function doAction() {
       effects.fireworksShow(new THREE.Vector3(0, 0, 0));
       return toast('🎆 하늘을 올려다보세요!');
     }
+    case 'gifts':
+    case 'snowball':
+      return minigames.intro(activeSpot.id);
     case 'sleigh': {
       world.ringBell();
       if (effects.callSleigh()) toast('🛷 딸랑딸랑~ 산타 썰매가 마을 위를 날아요!', 3500);
@@ -512,7 +528,7 @@ function lerpAngle(a, b, t) {
 
 function updatePlayer(dt) {
   let ix = 0, iy = 0;
-  if (started && !isModalOpen()) {
+  if (started && !isModalOpen() && !minigames.locksMovement) {
     if (keys.has('KeyW') || keys.has('ArrowUp')) iy += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) iy -= 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
@@ -560,10 +576,11 @@ function updatePlayer(dt) {
   let best = null, bestD = Infinity;
   for (const h of world.hotspots) {
     const d = Math.hypot(player.pos.x - h.pos.x, player.pos.z - h.pos.z);
-    const eff = h.ring ? d - h.ring : d;
+    // 트리는 범위가 넓어서, 가까운 다른 지점이 있으면 그쪽을 먼저 고른다
+    const eff = h.ring ? d - h.ring + 2 : d;
     if (d < h.radius && eff < bestD) { best = h; bestD = eff; }
   }
-  setActiveSpot(started ? best : null);
+  setActiveSpot(started && !minigames.active ? best : null);
 }
 
 function updateNpcs(dt, t) {
@@ -637,13 +654,16 @@ function loop() {
     introFrom.copy(camera.position);
   }
   world.update(t, dt, camera);
+  if (!isModalOpen()) minigames.update(dt, t);
+  // 미니게임 중에는 안내 라벨이 화면을 가리지 않게 숨긴다
+  for (const h of world.hotspots) h.sprite.visible = !minigames.active;
   effects.update(dt, t);
   snow.update(t, camera.position, renderer.getPixelRatio());
   grade.uniforms.uTime.value = t % 100;
   composer.render(dt);
 }
 
-if (new URLSearchParams(location.search).has('debug')) window.__game = { player, cam, npcs, get effects() { return effects; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__game = { player, cam, npcs, get minigames() { return minigames; }, debugTargets: () => minigames.debugTargets(), get effects() { return effects; }, get world() { return world; } };
 
 build().catch((err) => {
   console.error(err);

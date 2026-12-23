@@ -435,7 +435,49 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
+/* ---------- 미니게임 ---------- */
+#mgHud {
+  position: fixed;
+  top: max(66px, calc(env(safe-area-inset-top) + 58px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 18px;
+  border-radius: 999px;
+  background: rgba(7, 11, 31, 0.75);
+  border: 1px solid rgba(255, 211, 107, 0.45);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  font-size: 15px;
+}
+#mgHud b { font-family: 'Jua', sans-serif; font-weight: 400; font-size: 22px; color: var(--gold); }
+#mgHud button { border: 0; border-radius: 999px; padding: 6px 12px; background: rgba(255, 255, 255, 0.12); font-size: 13px; }
+#mgCount {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  font-family: 'Jua', sans-serif;
+  font-size: clamp(72px, 18vw, 150px);
+  color: #fff6dd;
+  text-shadow: 0 0 40px rgba(255, 200, 90, 0.9), 0 6px 0 rgba(0, 0, 0, 0.3);
+}
+.mg-score {
+  margin: 8px 0;
+  text-align: center;
+  font-family: 'Jua', sans-serif;
+  font-size: 64px;
+  color: var(--gold);
+  text-shadow: 0 0 24px rgba(255, 200, 90, 0.6);
+}
+
 @media (max-width: 560px) {
+  #mgHud { font-size: 13px; gap: 8px; padding-left: 14px; }
   .hud-title { display: none; }
   .splash-feats { font-size: 13.5px; }
 }

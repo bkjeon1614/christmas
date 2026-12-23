@@ -872,6 +872,60 @@ function makeFireworkCrate() {
   return g;
 }
 
+function makeGiftSack() {
+  const g = new THREE.Group();
+  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.85, 20, 16), mat('#8a1c24', { roughness: 0.9 }));
+  sack.scale.set(1, 1.15, 1);
+  sack.position.y = 0.9;
+  g.add(sack);
+  const neck = cyl(0.25, 0.45, 0.4, 14, mat('#8a1c24', { roughness: 0.9 }), 0, 1.95, 0, g);
+  neck.rotation.z = 0.1;
+  const tie = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.06, 8, 16), mat('#e8b64a', { metalness: 0.8, roughness: 0.3 }));
+  tie.rotation.x = Math.PI / 2;
+  tie.position.y = 1.85;
+  g.add(tie);
+  const cols = ['#2d7d46', '#2559c9', '#e8b64a', '#f2f2f2'];
+  for (let i = 0; i < 4; i++) {
+    const s = 0.35 + (i % 2) * 0.15;
+    const b = box(s, s, s, mat(cols[i], { roughness: 0.5 }), Math.cos(i * 1.7) * 1.1, s / 2, Math.sin(i * 1.7) * 1.1, g);
+    b.rotation.y = i;
+    box(s + 0.02, s + 0.02, 0.06, mat('#c8102e'), b.position.x, s / 2, b.position.z, g).rotation.y = i;
+  }
+  return g;
+}
+
+function makeSnowPile() {
+  const g = new THREE.Group();
+  const snow = mat('#f2f6fc', { roughness: 0.95 });
+  const mound = new THREE.Mesh(new THREE.SphereGeometry(1.0, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), snow);
+  mound.scale.set(1.2, 0.45, 1);
+  g.add(mound);
+  for (let i = 0; i < 9; i++) {
+    const layer = i < 5 ? 0 : i < 8 ? 1 : 2;
+    const a = (i / (layer === 0 ? 5 : 3)) * Math.PI * 2;
+    const r = layer === 0 ? 0.42 : layer === 1 ? 0.22 : 0;
+    sphere(0.2, snow, Math.cos(a) * r, 0.5 + layer * 0.3, Math.sin(a) * r, g, 12);
+  }
+  const bucket = cyl(0.3, 0.24, 0.5, 14, mat('#2559c9', { roughness: 0.4, metalness: 0.3 }), 1.1, 0.25, 0.3, g);
+  bucket.rotation.z = 0.15;
+  // 과녁 표지판
+  cyl(0.06, 0.08, 2.2, 8, mat('#5a361f'), -1.0, 1.1, 0, g);
+  const sign = new THREE.Mesh(new THREE.CircleGeometry(0.45, 28), new THREE.MeshStandardMaterial({
+    map: canvasTexture(128, 128, (c) => {
+      ['#c8102e', '#f6efe2', '#c8102e', '#ffd36b'].forEach((col, i) => {
+        c.fillStyle = col;
+        c.beginPath();
+        c.arc(64, 64, 62 - i * 16, 0, Math.PI * 2);
+        c.fill();
+      });
+    }),
+    side: THREE.DoubleSide,
+  }));
+  sign.position.set(-1.0, 2.2, 0.08);
+  g.add(sign);
+  return g;
+}
+
 function makeMirror() {
   const g = new THREE.Group();
   const gold = mat('#e8b64a', { metalness: 1, roughness: 0.25 });
@@ -1355,6 +1409,10 @@ export function createWorld(scene, { lowQuality }) {
   colliders.push({ x: p.x, z: p.z, r: 0.9 });
   p = addHotspot('mirror', '🧝 요정 꾸미기', makeMirror(), 225, 10, 3.2, 3.7);
   colliders.push({ x: p.x, z: p.z, r: 0.6 });
+  p = addHotspot('gifts', '🎁 미니게임: 선물 받기', makeGiftSack(), 315, 10, 3.4, 3.4);
+  colliders.push({ x: p.x, z: p.z, r: 1.1 });
+  p = addHotspot('snowball', '☃️ 미니게임: 눈덩이 과녁', makeSnowPile(), 135, 10, 3.4, 3.4);
+  colliders.push({ x: p.x, z: p.z, r: 1.2 });
   {
     const s = labelSprite('🎄 트리 불빛 바꾸기');
     s.position.set(0, 4.2, 7.3);

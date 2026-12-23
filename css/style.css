@@ -467,6 +467,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
   color: #fff6dd;
   text-shadow: 0 0 40px rgba(255, 200, 90, 0.9), 0 6px 0 rgba(0, 0, 0, 0.3);
 }
+.duel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.duel-foe {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-line);
+  background: rgba(255, 255, 255, 0.06);
+}
+.duel-foe:hover { border-color: var(--gold); }
+.duel-foe b { font-family: 'Jua', sans-serif; font-weight: 400; font-size: 18px; }
+.duel-foe .stars { color: var(--gold); letter-spacing: 2px; }
+.duel-foe small { color: var(--muted); min-height: 1em; }
 .mg-score {
   margin: 8px 0;
   text-align: center;

@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { el, openModal, closeModal, store } from './ui.js';
 import { canvasTexture } from './util.js';
+import { animateElf } from './elf.js';
 
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
 
 export const MINIGAMES = {
   gifts: { title: '🎁 선물 받기', rule: '하늘에서 떨어지는 선물 아래로 달려가 받으세요. 바닥의 동그라미가 떨어질 자리예요. 금 선물 +5, 선물 +1, 석탄 −3. 제한 시간 40초!' },
+  duel: { title: '⚔️ 눈싸움 결투', rule: '요정과 1:1 눈싸움! 클릭·탭 또는 F 키로 눈덩이를 던지고, WASD로 옆으로 피하거나 Space로 점프해서 피하세요. 가로등 뒤에 숨을 수도 있어요. 하트 5개를 먼저 다 잃으면 져요. 제한 시간 90초.' },
   snowball: { title: '☃️ 눈덩이 과녁', rule: '화면을 클릭(탭)한 곳으로 눈덩이가 날아가요. 과녁 가운데일수록 점수가 높아요 (3·2·1점). 눈덩이 20개, 제한 시간 45초!' },
 };
 
-export function createMinigames({ scene, camera, world, player, cam, effects, audio, setFacing }) {
+export function createMinigames({ scene, camera, world, player, cam, effects, audio, setFacing, npcs }) {
   let game = null;
   const hud = $('mgHud');
 
@@ -19,7 +21,8 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     if (!game) { hud.hidden = true; return; }
     hud.hidden = false;
     $('mgTitle').textContent = MINIGAMES[game.kind].title;
-    $('mgScore').textContent = `${game.score}점`;
+    const hearts = (n) => '❤'.repeat(Math.max(0, n)) + '♡'.repeat(Math.max(0, 5 - n));
+    $('mgScore').textContent = game.kind === 'duel' ? `나 ${hearts(game.hp)}  vs  ${hearts(game.foeHp)} ${game.foe.name}` : `${game.score}점`;
     const extra = game.kind === 'snowball' ? ` · 눈덩이 ${game.balls}` : '';
     $('mgTime').textContent = game.count > 0 ? '' : `${Math.ceil(game.time)}초${extra}`;
     $('mgCount').textContent = game.count > 0 ? (game.count > 1 ? String(Math.floor(game.count)) : '시작!') : '';
@@ -33,6 +36,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
   }
 
   function intro(kind) {
+    if (kind === 'duel') return duelIntro();
     const best = store.get(`best.${kind}`, 0);
     const go = el('button', { class: 'btn-primary', type: 'button', text: '시작하기' });
     go.addEventListener('click', () => { closeModal(); start(kind); });
@@ -44,9 +48,10 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     );
   }
 
-  function start(kind) {
-    game = { kind, score: 0, time: kind === 'gifts' ? 40 : 45, count: 3.99, items: [], spawn: 0, balls: 20 };
+  function start(kind, opt) {
+    game = { kind, score: 0, time: kind === 'gifts' ? 40 : kind === 'duel' ? 90 : 45, count: 3.99, items: [], spawn: 0, balls: 20 };
     if (kind === 'gifts') startGifts();
+    else if (kind === 'duel') startDuel(opt);
     else startSnowball();
     setHud();
   }
@@ -58,6 +63,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     game = null;
     setHud();
     if (quit) return;
+    if (g.kind === 'duel') return duelResult(g);
     const key = `best.${g.kind}`;
     const best = store.get(key, 0);
     const record = g.score > best;
@@ -83,6 +89,192 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     }
     for (const t of g.targets || []) scene.remove(t.g);
     for (const b of g.snowballs || []) scene.remove(b.mesh);
+    for (const b of g.shots || []) scene.remove(b.mesh);
+    if (g.foe) {
+      g.foe.npc.dueling = false;
+      g.foe.npc.wait = 1.5;
+    }
+  }
+
+  /* ------------------------------------------------ 눈싸움 결투 */
+  // 요정별 실력: 이동 속도, 던지는 간격(초), 조준 오차(m), 피하기 확률
+  const FOES = {
+    라온: { speed: 3.0, cd: 1.6, err: 1.1, dodge: 0.15, stars: 1 },
+    열매: { speed: 3.4, cd: 1.5, err: 1.0, dodge: 0.25, stars: 1 },
+    마중배: { speed: 3.6, cd: 1.35, err: 0.85, dodge: 0.3, stars: 2 },
+    시쟁이: { speed: 3.8, cd: 1.25, err: 0.8, dodge: 0.35, stars: 2 },
+    봉구리: { speed: 4.4, cd: 1.15, err: 0.65, dodge: 0.45, stars: 3 },
+    라비나: { speed: 4.6, cd: 0.95, err: 0.45, dodge: 0.55, stars: 3 },
+  };
+  const DEFAULT_FOE = { speed: 3.5, cd: 1.3, err: 0.8, dodge: 0.3, stars: 2 };
+  const ARENA = new THREE.Vector3(0, 0, -11.5);
+  const ARENA_R = 6.3;
+  const G = 9.8;
+  const shotGeo = new THREE.SphereGeometry(0.17, 14, 10);
+  const shotMat = new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.9, emissive: '#bcd6ff', emissiveIntensity: 0.25 });
+
+  function duelIntro() {
+    const list = el('div', { class: 'duel-list' });
+    npcs.forEach((n, i) => {
+      const f = FOES[n.name] || DEFAULT_FOE;
+      const wins = store.get(`duelWins.${n.name}`, 0);
+      const b = el('button', { type: 'button', class: 'duel-foe' },
+        el('b', { text: n.name }),
+        el('span', { class: 'stars', text: '★'.repeat(f.stars) + '☆'.repeat(3 - f.stars) }),
+        el('small', { text: wins ? `${wins}승` : '' }));
+      b.addEventListener('click', () => { closeModal(); start('duel', i); });
+      list.append(b);
+    });
+    openModal(
+      el('h2', { text: MINIGAMES.duel.title }),
+      el('p', { class: 'lead', text: MINIGAMES.duel.rule }),
+      el('p', { class: 'lead', style: 'margin-bottom:8px', text: '누구와 겨룰까요?' }),
+      list,
+    );
+  }
+
+  function startDuel(i) {
+    const npc = npcs[i];
+    npc.dueling = true;
+    game.foe = { npc, name: npc.name, elf: npc.elf, stat: FOES[npc.name] || DEFAULT_FOE, vel: new THREE.Vector3(), strafe: 1, strafeT: 1 };
+    game.hp = 5;
+    game.foeHp = 5;
+    game.cd = 0;
+    game.foeCd = 1.5;
+    game.shots = [];
+    player.pos.set(ARENA.x - 4, 0, ARENA.z);
+    npc.elf.position.set(ARENA.x + 4, 0, ARENA.z);
+    cam.pitch = 0.22;
+    cam.dist = 7.5;
+    game.update = updateDuel;
+  }
+
+  function launch(from, to, owner) {
+    const T = Math.max(0.4, from.distanceTo(to) / 14);
+    const v = to.clone().sub(from).divideScalar(T);
+    v.y += 0.5 * G * T;
+    const mesh = new THREE.Mesh(shotGeo, shotMat);
+    mesh.castShadow = true;
+    mesh.position.copy(from);
+    scene.add(mesh);
+    game.shots.push({ mesh, v, owner, dodgeChecked: false });
+    audio.whoosh();
+  }
+
+  function keepInArena(p, r = ARENA_R) {
+    const dx = p.x - ARENA.x, dz = p.z - ARENA.z;
+    const d = Math.hypot(dx, dz);
+    if (d > r) { p.x = ARENA.x + (dx / d) * r; p.z = ARENA.z + (dz / d) * r; }
+    for (const c of world.colliders) {
+      const ex = p.x - c.x, ez = p.z - c.z;
+      const min = c.r + 0.4;
+      const dd = Math.hypot(ex, ez);
+      if (dd < min && dd > 1e-6) { p.x = c.x + (ex / dd) * min; p.z = c.z + (ez / dd) * min; }
+    }
+  }
+
+  function playerThrow() {
+    if (!game || game.kind !== 'duel' || game.count > 0 || game.cd > 0) return;
+    const f = game.foe.elf.position;
+    launch(player.pos.clone().setY(player.pos.y + 1.6), new THREE.Vector3(f.x, 1.1, f.z), 'me');
+    game.cd = 0.55;
+  }
+
+  function updateDuel(dt) {
+    const foe = game.foe;
+    const fp = foe.elf.position;
+    const s = foe.stat;
+    // 카메라와 내 요정은 상대를 바라본다
+    const dx = fp.x - player.pos.x, dz = fp.z - player.pos.z;
+    let dy = Math.atan2(-dx, -dz) - cam.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    cam.yaw += dy * (1 - Math.exp(-dt * 5));
+    if (Math.hypot(player.vel.x, player.vel.z) < 0.5) setFacing(Math.atan2(dx, dz));
+    keepInArena(player.pos);
+    game.cd -= dt;
+
+    // 상대 요정 움직임: 옆으로 돌며 거리 유지, 가끔 방향 전환
+    const to = player.pos.clone().sub(fp).setY(0);
+    const dist = to.length();
+    to.normalize();
+    const tangent = new THREE.Vector3(-to.z, 0, to.x).multiplyScalar(foe.strafe);
+    const radial = dist < 5 ? -1 : dist > 9 ? 1 : 0;
+    foe.strafeT -= dt;
+    if (foe.strafeT <= 0) {
+      foe.strafe = Math.random() < 0.5 ? -1 : 1;
+      foe.strafeT = 0.6 + Math.random() * 1.4;
+    }
+    const want = tangent.multiplyScalar(s.speed).addScaledVector(to, radial * s.speed * 0.6);
+    foe.vel.lerp(want, 1 - Math.exp(-dt * 6));
+    fp.addScaledVector(foe.vel, dt);
+    keepInArena(fp);
+    foe.elf.rotation.y = Math.atan2(player.pos.x - fp.x, player.pos.z - fp.z);
+    animateElf(foe.elf, dt, Math.min(1, foe.vel.length() / 5));
+
+    foe.npc.wait = 1;
+    game.foeCd -= dt;
+    if (game.foeCd <= 0) {
+      const from = fp.clone().setY(1.6);
+      const T = Math.max(0.4, from.distanceTo(player.pos) / 14);
+      const aim = player.pos.clone().addScaledVector(player.vel, T * 0.7);
+      aim.x += (Math.random() - 0.5) * 2 * s.err;
+      aim.z += (Math.random() - 0.5) * 2 * s.err;
+      aim.y = 1.1;
+      launch(from, aim, 'foe');
+      game.foeCd = s.cd * (0.8 + Math.random() * 0.5);
+    }
+
+    // 눈덩이 비행과 명중 판정
+    for (let i = game.shots.length - 1; i >= 0; i--) {
+      const b = game.shots[i];
+      b.v.y -= G * dt;
+      b.mesh.position.addScaledVector(b.v, dt);
+      const p = b.mesh.position;
+      const target = b.owner === 'me' ? fp : player.pos;
+      const hx = p.x - target.x, hz = p.z - target.z;
+      if (b.owner === 'me' && !b.dodgeChecked && Math.hypot(hx, hz) < 4) {
+        b.dodgeChecked = true;
+        if (Math.random() < s.dodge) { foe.strafe *= -1; foe.strafeT = 0.8; foe.vel.multiplyScalar(-1); }
+      }
+      let remove = false;
+      if (Math.hypot(hx, hz) < 0.55 && p.y > target.y + 0.1 && p.y < target.y + 2.1) {
+        if (b.owner === 'me') game.foeHp--;
+        else game.hp--;
+        effects.sparkle(p, b.owner === 'me' ? new THREE.Color(2.4, 1.8, 0.6) : new THREE.Color(2.2, 0.5, 0.5), 40);
+        audio.blip(b.owner === 'me' ? 'great' : 'bad');
+        const push = b.v.clone().setY(0).normalize().multiplyScalar(0.6);
+        target.add(push);
+        remove = true;
+      } else if (p.y < 0.05) {
+        effects.sparkle(p.setY(0.1), new THREE.Color(0.9, 0.95, 1.1), 12);
+        remove = true;
+      }
+      if (remove) {
+        scene.remove(b.mesh);
+        game.shots.splice(i, 1);
+      }
+    }
+    if (game.hp <= 0 || game.foeHp <= 0) game.time = 0;
+  }
+
+  function duelResult(g) {
+    const win = g.foeHp < g.hp;
+    const draw = g.foeHp === g.hp;
+    const name = g.foe.name;
+    if (win) store.set(`duelWins.${name}`, store.get(`duelWins.${name}`, 0) + 1);
+    audio.chime();
+    const idx = npcs.indexOf(g.foe.npc);
+    const again = el('button', { class: 'btn-primary', type: 'button', text: '다시 겨루기' });
+    again.addEventListener('click', () => { closeModal(); start('duel', idx); });
+    const other = el('button', { class: 'btn-ghost', type: 'button', text: '다른 상대' });
+    other.addEventListener('click', duelIntro);
+    openModal(
+      el('h2', { text: win ? `🏆 ${name}에게 이겼어요!` : draw ? '🤝 무승부!' : `😵 ${name}에게 졌어요` }),
+      el('p', { class: 'mg-score', text: `${g.hp} : ${g.foeHp}` }),
+      el('p', { class: 'lead', style: 'text-align:center', text: `${name} 상대 ${store.get(`duelWins.${name}`, 0)}승` }),
+      el('div', { class: 'row end' }, other, again),
+    );
+    if (win) effects.fireworksShow(new THREE.Vector3(player.pos.x, 0, player.pos.z));
   }
 
   /* ------------------------------------------------ 선물 받기 */
@@ -338,6 +530,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     quit: () => finish(true),
     tap(x, y) {
       if (game?.kind === 'snowball') throwAt(x, y);
+      else if (game?.kind === 'duel') playerThrow();
     },
     update(dt, t) {
       if (!game) return;

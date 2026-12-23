@@ -926,6 +926,23 @@ function makeSnowPile() {
   return g;
 }
 
+function makeSnowFort() {
+  const g = new THREE.Group();
+  const snow = mat('#eef3fb', { roughness: 0.95 });
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 4 - row; i++) {
+      const b = box(0.55, 0.4, 0.45, snow, (i - (3 - row) / 2) * 0.58, 0.2 + row * 0.4, 0, g);
+      b.rotation.y = (i % 2 ? 0.05 : -0.05);
+    }
+  }
+  cyl(0.03, 0.03, 2.4, 6, mat('#5a361f'), 0.9, 1.2, -0.1, g);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.38), mat('#c8102e', { side: THREE.DoubleSide }));
+  flag.position.set(1.2, 2.2, -0.1);
+  g.add(flag);
+  for (let i = 0; i < 5; i++) sphere(0.16, snow, -0.6 + i * 0.3, 0.16, 0.45 + (i % 2) * 0.12, g, 10);
+  return g;
+}
+
 function makeMirror() {
   const g = new THREE.Group();
   const gold = mat('#e8b64a', { metalness: 1, roughness: 0.25 });
@@ -1413,6 +1430,8 @@ export function createWorld(scene, { lowQuality }) {
   colliders.push({ x: p.x, z: p.z, r: 1.1 });
   p = addHotspot('snowball', '☃️ 미니게임: 눈덩이 과녁', makeSnowPile(), 135, 10, 3.4, 3.4);
   colliders.push({ x: p.x, z: p.z, r: 1.2 });
+  p = addHotspot('duel', '⚔️ 미니게임: 눈싸움 결투', makeSnowFort(), 270, 8.6, 3.2, 3.4);
+  colliders.push({ x: p.x, z: p.z, r: 0.9 });
   {
     const s = labelSprite('🎄 트리 불빛 바꾸기');
     s.position.set(0, 4.2, 7.3);

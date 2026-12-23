@@ -126,6 +126,7 @@ async function build() {
   minigames = createMinigames({
     scene, camera, world, player, cam, effects, audio,
     setFacing: (a) => { player.facing = a; },
+    npcs,
   });
   const wishes = store.get('wishes', []);
   effects.restoreLanterns(Math.min(40, 14 + wishes.length));
@@ -144,7 +145,7 @@ async function build() {
     tag.position.y = 2.75;
     e.add(tag);
     scene.add(e);
-    npcs.push({ elf: e, tag, target: e.position.clone(), wait: rnd() * 4, speed: 1.3 + rnd() * 0.8 });
+    npcs.push({ name: NPC_NAMES[i], elf: e, tag, target: e.position.clone(), wait: rnd() * 4, speed: 1.3 + rnd() * 0.8 });
   }
   setLoad(0.7);
   await frame();
@@ -176,6 +177,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); jump(); }
   if (e.code === 'KeyE' || e.code === 'Enter') doAction();
   if (e.code === 'KeyM') toggleMusic();
+  if (e.code === 'KeyF') minigames.tap();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -282,6 +284,7 @@ function doAction() {
     }
     case 'gifts':
     case 'snowball':
+    case 'duel':
       return minigames.intro(activeSpot.id);
     case 'sleigh': {
       world.ringBell();
@@ -590,6 +593,7 @@ function updateNpcs(dt, t) {
     const dCam = e.position.distanceTo(camera.position);
     n.tag.material.opacity = THREE.MathUtils.clamp(Math.min((16 - dCam) / 5, (dCam - 3) / 2), 0, 1);
     n.tag.visible = n.tag.material.opacity > 0;
+    if (n.dueling) continue;
     const dPlayer = e.position.distanceTo(player.pos);
     if (dPlayer < 3.5) {
       e.rotation.y = lerpAngle(e.rotation.y, Math.atan2(player.pos.x - e.position.x, player.pos.z - e.position.z), 1 - Math.exp(-dt * 6));

@@ -287,6 +287,82 @@ export const COSTUMES = {
   },
 };
 
+// 마중배: 똥 코스튬
+COSTUMES.poop = {
+  outfit: { body: '#7a4a24', hat: '#7a4a24', legs: '#5a3418' },
+  dress(elf) {
+    const u = elf.userData;
+    const poo = new THREE.MeshStandardMaterial({ color: '#7a4a24', roughness: 0.3, metalness: 0.05 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.5 });
+    u.hat.visible = false;
+    // 머리 위 똬리
+    const swirl = new THREE.Group();
+    swirl.position.y = 0.2;
+    u.head.add(swirl);
+    [[0.3, 0.13, 0.0], [0.22, 0.11, 0.17], [0.13, 0.09, 0.31]].forEach(([r, tube, y]) => {
+      const t = part(new THREE.TorusGeometry(r, tube, 12, 28), poo, swirl, 0, y, 0);
+      t.rotation.x = Math.PI / 2;
+    });
+    const tip = part(new THREE.ConeGeometry(0.09, 0.22, 12), poo, swirl, 0.03, 0.47, 0);
+    tip.rotation.z = -0.5;
+    // 허리 똬리
+    const belt = part(new THREE.TorusGeometry(0.34, 0.13, 12, 28), poo, u.body, 0, 0.72, 0);
+    belt.rotation.x = Math.PI / 2;
+    // 휴지 (오른손)
+    const roll = new THREE.Group();
+    roll.position.set(0.07, -0.5, 0.06);
+    u.arms[0].add(roll);
+    part(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 16), new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: 0.9 }), roll);
+    const sheet = part(new THREE.PlaneGeometry(0.14, 0.35), new THREE.MeshStandardMaterial({ color: '#fafafa', roughness: 0.9, side: THREE.DoubleSide }), roll, 0.09, -0.17, 0);
+    sheet.rotation.y = Math.PI / 2;
+    // 냄새 줄기
+    const stinkM = new THREE.MeshStandardMaterial({ color: '#9be36a', emissive: '#7bd04a', emissiveIntensity: 0.9, transparent: true, opacity: 0.6 });
+    const stinks = [];
+    for (let i = 0; i < 3; i++) {
+      const pts = [];
+      for (let k = 0; k <= 12; k++) pts.push(new THREE.Vector3(Math.sin(k * 0.9) * 0.08, k * 0.05, 0));
+      const s = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.018, 6), stinkM);
+      s.position.set((i - 1) * 0.22, 2.55, -0.05);
+      s.userData.phase = i * 2.1;
+      elf.add(s);
+      stinks.push(s);
+    }
+    // 파리
+    const flies = [];
+    const wingM = new THREE.MeshBasicMaterial({ color: '#dfe8ff', transparent: true, opacity: 0.7, side: THREE.DoubleSide });
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Group();
+      part(new THREE.SphereGeometry(0.035, 8, 6), dark, f);
+      for (const s of [1, -1]) {
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.035), wingM);
+        w.position.set(s * 0.04, 0.02, 0);
+        w.userData.side = s;
+        f.add(w);
+      }
+      f.userData = { a: (i / 4) * Math.PI * 2, r: 0.45 + i * 0.08, h: 1.9 + i * 0.15, sp: 2 + i * 0.7 };
+      elf.add(f);
+      flies.push(f);
+    }
+    let t = 0;
+    u.extra = (dt) => {
+      t += dt;
+      for (const s of stinks) {
+        const k = (t * 0.5 + s.userData.phase) % 1;
+        s.position.y = 2.45 + k * 0.5;
+        s.material.opacity = 0.6 * Math.sin(k * Math.PI);
+        s.rotation.y = Math.sin(t + s.userData.phase) * 0.6;
+      }
+      for (const f of flies) {
+        const d = f.userData;
+        const a = d.a + t * d.sp;
+        f.position.set(Math.cos(a) * d.r + Math.sin(t * 7 + d.a) * 0.05, d.h + Math.sin(t * 5 + d.a) * 0.12, Math.sin(a) * d.r);
+        f.rotation.y = -a;
+        for (const w of f.children) if (w.userData.side) w.rotation.y = w.userData.side * Math.sin(t * 60) * 0.8;
+      }
+    };
+  },
+};
+
 export function makeCostumedElf(name, skin) {
   const c = COSTUMES[name];
   const elf = makeElf(c.outfit, skin);

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#070b1f" />
+  <title>스노우글로우 빌리지</title>
+  <meta name="description" content="눈 내리는 3D 크리스마스 마을. 크리스마스 카드 보내기, 산타에게 편지 쓰기, 소원 등 날리기, 불꽃놀이와 산타 썰매를 즐겨 보세요." />
+  <meta property="og:title" content="스노우글로우 빌리지 — 3D 크리스마스 마을" />
+  <meta property="og:description" content="눈 내리는 3D 크리스마스 마을에서 카드를 보내고 소원을 빌어 보세요." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 54 50H10z' fill='%2321804a'/%3E%3Crect x='28' y='50' width='8' height='10' fill='%23704a2a'/%3E%3Ccircle cx='32' cy='6' r='5' fill='%23ffd45a'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- 시작 화면 -->
+  <section id="splash">
+    <div class="splash-snow"></div>
+    <div class="splash-box">
+      <p class="splash-eyebrow">Merry Christmas</p>
+      <h1>스노우글로우 빌리지</h1>
+      <p class="splash-sub">눈 내리는 밤, 불빛이 켜진 3D 크리스마스 마을</p>
+      <ul class="splash-feats">
+        <li>💌 크리스마스 카드 보내기</li>
+        <li>🎅 산타에게 편지 쓰기</li>
+        <li>🏮 소원 등 날리기</li>
+        <li>🎆 불꽃놀이 · 산타 썰매</li>
+      </ul>
+      <div class="splash-load"><i id="loadBar"></i></div>
+      <button id="enterBtn" class="btn-primary" disabled>마을 준비 중…</button>
+      <p class="splash-hint">PC: WASD/방향키 이동 · Space 점프 · 마우스 드래그 시점 · E 상호작용<br />모바일: 왼쪽 조이스틱 이동 · 화면 드래그 시점</p>
+    </div>
+  </section>
+
+  <!-- 받은 카드 보기 -->
+  <section id="cardView" hidden>
+    <div class="card-stage">
+      <div class="card3d" id="card3d">
+        <div class="card-inside">
+          <p class="ci-to" id="ciTo"></p>
+          <p class="ci-msg" id="ciMsg"></p>
+          <p class="ci-from" id="ciFrom"></p>
+        </div>
+        <div class="card-cover">
+          <div class="cc-front" id="ccFront"><span class="cc-title">Merry<br />Christmas</span></div>
+          <div class="cc-back"></div>
+        </div>
+      </div>
+    </div>
+    <p class="card-tip">카드를 눌러 열어 보세요</p>
+    <button id="cardEnter" class="btn-primary">나도 마을 구경하기</button>
+  </section>
+
+  <!-- HUD -->
+  <div id="hud" hidden>
+    <div class="hud-title">🎄 스노우글로우 빌리지</div>
+    <div class="hud-buttons">
+      <button id="btnMusic" title="음악">🎵</button>
+      <button id="btnElf" title="요정 꾸미기">🧝</button>
+      <button id="btnQuality" title="그래픽 품질">✨</button>
+      <button id="btnHelp" title="도움말">❓</button>
+    </div>
+    <button id="actionBtn" hidden></button>
+    <div id="joystick"><div id="joyKnob"></div></div>
+    <button id="jumpBtn">점프</button>
+  </div>
+
+  <div id="modal" hidden>
+    <div class="modal-panel" role="dialog" aria-modal="true">
+      <button class="modal-close" id="modalClose" aria-label="닫기">✕</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" hidden></div>
+
+  <noscript><p class="noscript">3D 마을에 들어가려면 JavaScript를 켜 주세요.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

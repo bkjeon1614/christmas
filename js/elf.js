@@ -454,6 +454,100 @@ COSTUMES.ginger = {
   },
 };
 
+// 열매: 딸기 요정
+COSTUMES.berry = {
+  outfit: { body: '#e8323f', hat: '#e8323f', legs: '#fff4f4' },
+  dress(elf) {
+    const u = elf.userData;
+    const red = new THREE.MeshStandardMaterial({ color: '#e8323f', roughness: 0.45 });
+    const seedM = new THREE.MeshStandardMaterial({ color: '#ffe066', roughness: 0.4 });
+    const leafM = new THREE.MeshStandardMaterial({ color: '#3cb55a', roughness: 0.6, side: THREE.DoubleSide });
+    const seedGeo = new THREE.SphereGeometry(0.018, 6, 4);
+    u.hat.visible = false;
+    // 딸기 후드
+    const hood = openShell(0.37, 1.0, red);
+    hood.position.set(0, 0.03, -0.02);
+    hood.castShadow = true;
+    u.head.add(hood);
+    for (let i = 0; i < 26; i++) {
+      const th = 0.25 + (i % 5) * 0.2;
+      const ph = i * 2.4;
+      const x = Math.sin(th) * Math.sin(ph), z = Math.sin(th) * Math.cos(ph), y = Math.cos(th);
+      if (z > 0.35 && y < 0.75) continue;
+      const s = part(seedGeo, seedM, u.head, x * 0.375, y * 0.375 + 0.03, z * 0.375 - 0.02);
+      s.scale.set(1, 1.6, 1);
+      s.lookAt(x * 2, y * 2, z * 2);
+    }
+    // 초록 꼭지와 줄기
+    const calyx = new THREE.Group();
+    calyx.position.set(0, 0.38, -0.03);
+    u.head.add(calyx);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const leaf = part(new THREE.SphereGeometry(0.11, 10, 6), leafM, calyx, Math.sin(a) * 0.1, 0, Math.cos(a) * 0.1);
+      leaf.scale.set(0.45, 0.12, 1);
+      leaf.rotation.y = a;
+      leaf.rotation.x = 0.35;
+    }
+    const stem = part(new THREE.CylinderGeometry(0.018, 0.025, 0.14, 6), leafM, calyx, 0, 0.07, 0);
+    stem.rotation.z = 0.3;
+    // 몸통 씨앗
+    for (let i = 0; i < 22; i++) {
+      const yRel = 0.08 + (i % 6) * 0.085;
+      const r = 0.4 - yRel * 0.27 + 0.01;
+      const a = i * 2.2;
+      const s = part(seedGeo, seedM, u.body, Math.sin(a) * r, 0.6 + yRel, Math.cos(a) * r);
+      s.scale.set(1, 1.6, 1);
+    }
+    // 잎사귀 목도리
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const leaf = part(new THREE.SphereGeometry(0.09, 10, 6), leafM, u.body, Math.sin(a) * 0.17, 1.27, Math.cos(a) * 0.17);
+      leaf.scale.set(0.5, 0.15, 1);
+      leaf.rotation.y = a;
+      leaf.rotation.x = -0.5;
+    }
+    // 딸기 바구니 (오른손)
+    const basket = new THREE.Group();
+    basket.position.set(0.08, -0.56, 0.05);
+    u.arms[0].add(basket);
+    const wicker = new THREE.MeshStandardMaterial({ color: '#c9915a', roughness: 0.9, side: THREE.DoubleSide });
+    part(new THREE.CylinderGeometry(0.13, 0.1, 0.12, 16, 1, true), wicker, basket);
+    part(new THREE.CircleGeometry(0.1, 16), wicker, basket, 0, -0.06, 0).rotation.x = -Math.PI / 2;
+    const handle = part(new THREE.TorusGeometry(0.11, 0.012, 6, 16, Math.PI), wicker, basket, 0, 0.06, 0);
+    handle.rotation.y = Math.PI / 2;
+    for (let i = 0; i < 4; i++) {
+      const b = part(new THREE.ConeGeometry(0.045, 0.08, 10), red, basket, Math.cos(i * 1.6) * 0.06, 0.06, Math.sin(i * 1.6) * 0.06);
+      b.rotation.x = Math.PI;
+    }
+    // 떠오르는 하트
+    const heartShape = new THREE.Shape();
+    heartShape.moveTo(0, -0.05);
+    heartShape.bezierCurveTo(-0.1, 0.02, -0.06, 0.09, 0, 0.04);
+    heartShape.bezierCurveTo(0.06, 0.09, 0.1, 0.02, 0, -0.05);
+    const heartGeo = new THREE.ShapeGeometry(heartShape);
+    const hearts = [];
+    for (let i = 0; i < 3; i++) {
+      const h = new THREE.Mesh(heartGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.7, 1.1), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+      h.userData.phase = i / 3;
+      elf.add(h);
+      hearts.push(h);
+    }
+    let t = 0;
+    u.extra = (dt) => {
+      t += dt;
+      calyx.rotation.y = Math.sin(t * 1.5) * 0.15;
+      for (const h of hearts) {
+        const k = (t * 0.35 + h.userData.phase) % 1;
+        h.position.set(Math.sin(k * 8 + h.userData.phase * 6) * 0.25, 2.3 + k * 0.9, 0.1);
+        h.scale.setScalar(0.6 + k * 0.8);
+        h.material.opacity = Math.sin(k * Math.PI);
+        h.rotation.z = Math.sin(t * 3 + h.userData.phase * 5) * 0.3;
+      }
+    };
+  },
+};
+
 let _stripe;
 function canvasStripe() {
   if (_stripe) return _stripe;

@@ -80,7 +80,8 @@ export function decodeCard(str) {
 }
 
 export function cardLink(card) {
-  return `${location.origin}${location.pathname}#card=${encodeCard(card)}`;
+  // file:// 에서는 location.origin 이 'null' 이라 href 에서 해시만 떼어 쓴다
+  return `${location.href.split('#')[0]}#card=${encodeCard(card)}`;
 }
 
 export function showCard(card, onEnter) {

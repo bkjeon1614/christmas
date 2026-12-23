@@ -1,0 +1,11 @@
+{
+  "name": "snowglow-village",
+  "private": true,
+  "description": "3D 크리스마스 마을 — js/ 소스를 dist/game.js 하나로 번들한다",
+  "scripts": {
+    "build": "bun build js/main.js --outfile dist/game.js --format iife --minify --target browser"
+  },
+  "devDependencies": {
+    "three": "0.170.0"
+  }
+}

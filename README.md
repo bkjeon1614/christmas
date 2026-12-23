@@ -1,6 +1,6 @@
 # 🎄 스노우글로우 빌리지
 
-눈 내리는 밤의 3D 크리스마스 마을입니다. 브라우저에서 바로 실행되고, 빌드 과정이나 서버가 필요 없습니다.
+눈 내리는 밤의 3D 크리스마스 마을입니다. 정적 파일만으로 동작해서 `index.html` 을 더블클릭해도 열리고, GitHub Pages 에도 그대로 올라갑니다.
 
 **플레이:** https://bkjeon1614.github.io/christmas/
 
@@ -26,7 +26,7 @@
 
 ## 기술 구성
 
-- [three.js](https://threejs.org/) r170 (ES 모듈 + importmap, jsDelivr CDN)
+- [three.js](https://threejs.org/) r170 — `js/` 소스와 함께 `dist/game.js` 한 파일로 번들 (모듈이 아니라 `file://` 에서도 동작, 인터넷 없이도 실행)
 - 3D 모델 파일 없이 모든 오브젝트를 코드로 생성. 정적 오브젝트는 재질별로 병합해 드로우콜을 줄임
 - 후처리: MSAA, UnrealBloom, 비네트·색보정, ACES 톤매핑
 - 셰이더: 별·은하수·오로라 하늘, 눈밭 반짝임, GPU 눈송이 12,000개
@@ -34,19 +34,26 @@
 - 음악·효과음은 Web Audio API로 실시간 합성 (Jingle Bells, Silent Night — 퍼블릭 도메인)
 - 카드 내용은 URL `#card=` 해시에만 담기고 서버로 전송되지 않음
 
-## 로컬 실행
+## 실행
 
-ES 모듈이라 파일을 직접 열면 동작하지 않습니다. 간단한 정적 서버로 띄워 주세요.
+`index.html` 을 브라우저로 열면 됩니다. 서버가 필요 없습니다.
+(글꼴만 Google Fonts 에서 받아서, 오프라인이면 기본 글꼴로 보입니다)
+
+## 수정 후 다시 빌드
+
+`js/` 안의 소스를 고쳤으면 번들을 다시 만들어야 화면에 반영됩니다. `dist/game.js` 도 함께 커밋합니다.
 
 ```bash
-python3 -m http.server 8000
-# http://localhost:8000
+bun install        # 처음 한 번 (npm install 도 가능)
+bun run build      # js/main.js → dist/game.js
 ```
 
 ## 파일 구조
 
 ```
-index.html        화면 구조, importmap
+index.html        화면 구조 (dist/game.js 를 불러옴)
+dist/game.js      번들 결과물 (직접 고치지 않음)
+package.json      빌드 스크립트, three.js 버전
 css/style.css     UI 스타일
 js/main.js        렌더러·후처리, 입력, 플레이어·카메라, 상호작용 UI
 js/world.js       하늘·지형·트리·노점·집·회전목마·관람차·숲

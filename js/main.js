@@ -22,6 +22,11 @@ const setLoad = (p) => ($('loadBar').style.width = `${Math.round(p * 100)}%`);
 /* ================================================================ 받은 카드 */
 const hashCard = location.hash.startsWith('#card=') ? decodeCard(location.hash.slice(6)) : null;
 if (hashCard) showCard(hashCard);
+// 열린 페이지에서 카드 링크로 이동하면 새로 로드되지 않으므로 해시 변경도 받는다
+addEventListener('hashchange', () => {
+  const c = location.hash.startsWith('#card=') ? decodeCard(location.hash.slice(6)) : null;
+  if (c) { closeModal(); showCard(c); }
+});
 
 /* ================================================================ 렌더러 */
 const coarse = matchMedia('(pointer: coarse)').matches;
@@ -562,7 +567,8 @@ function updateNpcs(dt, t) {
   for (const n of npcs) {
     const e = n.elf;
     // 이름표는 가까이 있는 요정만 보이게
-    n.tag.material.opacity = THREE.MathUtils.clamp((16 - e.position.distanceTo(camera.position)) / 5, 0, 1);
+    const dCam = e.position.distanceTo(camera.position);
+    n.tag.material.opacity = THREE.MathUtils.clamp(Math.min((16 - dCam) / 5, (dCam - 3) / 2), 0, 1);
     n.tag.visible = n.tag.material.opacity > 0;
     const dPlayer = e.position.distanceTo(player.pos);
     if (dPlayer < 3.5) {

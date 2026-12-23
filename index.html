@@ -13,14 +13,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-    }
-  }
-  </script>
+  <!-- js/ 소스를 번들한 파일. 모듈이 아니라서 index.html 을 더블클릭해도 동작한다 (npm run build 로 생성) -->
+  <script defer src="dist/game.js"></script>
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -87,6 +81,5 @@
   <div id="toast" hidden></div>
 
   <noscript><p class="noscript">3D 마을에 들어가려면 JavaScript를 켜 주세요.</p></noscript>
-  <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -113,7 +113,7 @@ export function makeElf(outfit = ELF_OUTFITS[0], skin = SKINS[0]) {
   const bell = add(new THREE.SphereGeometry(0.05, 10, 8), m.gold, 0, 0.82, 0, hatTip);
   bell.visible = false;
 
-  root.userData = { body, legs, arms, head, hatTip, pom, mats: m, phase: Math.random() * 10 };
+  root.userData = { body, legs, arms, head, hat, hatTip, pom, mats: m, phase: Math.random() * 10 };
   return root;
 }
 
@@ -149,4 +149,147 @@ export function animateElf(elf, dt, speed, air = false, wave = 0) {
   u.head.rotation.y = Math.sin(p * 0.21) * 0.15 * (1 - speed);
   u.hatTip.rotation.z = Math.sin(p) * 0.18 * speed + Math.sin(p * 0.3) * 0.05;
   u.hatTip.rotation.x = -0.35 - speed * 0.25;
+  u.extra?.(dt, p, speed);
+}
+
+/* ---------------------------------------------------------------- 특별 의상 */
+const glow = (color, intensity) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.3 });
+
+function part(geo, mat, parent, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(geo, mat);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  parent.add(o);
+  return o;
+}
+
+// 앞이 트인 반구 (후드, 머리카락)
+function openShell(r, open, mat) {
+  const g = new THREE.SphereGeometry(r, 24, 18, Math.PI / 2 + open, Math.PI * 2 - open * 2, 0, Math.PI * 0.62);
+  const m = mat.clone();
+  m.side = THREE.DoubleSide;
+  return new THREE.Mesh(g, m);
+}
+
+export const COSTUMES = {
+  // 봉구리: 루돌프 코스튬
+  rudolph: {
+    outfit: { body: '#7a4a2a', hat: '#7a4a2a', legs: '#5a3520' },
+    dress(elf) {
+      const u = elf.userData;
+      const fur = new THREE.MeshStandardMaterial({ color: '#7a4a2a', roughness: 0.95 });
+      const cream = new THREE.MeshStandardMaterial({ color: '#f3e2c4', roughness: 0.95 });
+      const antlerM = new THREE.MeshStandardMaterial({ color: '#d9c09a', roughness: 0.7 });
+      u.hat.visible = false;
+      const hood = openShell(0.37, 1.05, fur);
+      hood.position.set(0, 0.03, -0.02);
+      hood.castShadow = true;
+      u.head.add(hood);
+      // 뿔
+      for (const s of [1, -1]) {
+        const base = new THREE.Group();
+        base.position.set(s * 0.17, 0.3, -0.04);
+        base.rotation.z = s * -0.45;
+        u.head.add(base);
+        part(new THREE.CylinderGeometry(0.03, 0.045, 0.5, 8), antlerM, base, 0, 0.25, 0);
+        for (const [y, len, a] of [[0.18, 0.22, 0.9], [0.34, 0.18, 0.8], [0.42, 0.16, -0.7]]) {
+          const b = part(new THREE.CylinderGeometry(0.02, 0.028, len, 6), antlerM, base, s * Math.sin(a) * len * 0.5, y + Math.cos(Math.abs(a)) * len * 0.5, 0);
+          b.rotation.z = -s * a;
+        }
+        const ear = part(new THREE.SphereGeometry(0.08, 10, 8), fur, u.head, s * 0.3, 0.2, -0.05);
+        ear.scale.set(0.5, 1.2, 0.35);
+        ear.rotation.z = s * -0.8;
+      }
+      // 빛나는 빨간 코
+      part(new THREE.SphereGeometry(0.075, 14, 12), glow('#ff2a2a', 7), u.head, 0, -0.03, 0.33);
+      // 배 무늬, 꼬리
+      const belly = part(new THREE.SphereGeometry(0.2, 16, 12), cream, u.body, 0, 1.0, 0.24);
+      belly.scale.set(1, 1.3, 0.35);
+      part(new THREE.SphereGeometry(0.09, 10, 8), cream, u.body, 0, 0.72, -0.36);
+      // 방울 목줄
+      const collar = part(new THREE.TorusGeometry(0.17, 0.035, 8, 20), new THREE.MeshStandardMaterial({ color: '#c8102e', roughness: 0.5 }), u.body, 0, 1.27, 0);
+      collar.rotation.x = Math.PI / 2;
+      const bell = part(new THREE.SphereGeometry(0.065, 14, 10), new THREE.MeshStandardMaterial({ color: '#f2c14e', metalness: 1, roughness: 0.25 }), u.body, 0, 1.19, 0.18);
+      u.extra = (dt, p, speed) => {
+        bell.position.x = Math.sin(p * 2) * 0.02 * (0.3 + speed);
+      };
+    },
+  },
+  // 라비나: 눈의 여왕
+  snowqueen: {
+    outfit: { body: '#bfe3ff', hat: '#ffffff', legs: '#8fc1ff' },
+    dress(elf) {
+      const u = elf.userData;
+      const hairM = new THREE.MeshStandardMaterial({ color: '#eef3ff', roughness: 0.55 });
+      const ice = glow('#9fdcff', 2.2);
+      const silver = new THREE.MeshStandardMaterial({ color: '#e6ecf5', metalness: 1, roughness: 0.18 });
+      u.hat.visible = false;
+      // 긴 은발
+      const hair = openShell(0.345, 0.85, hairM);
+      hair.position.set(0, 0.03, -0.01);
+      u.head.add(hair);
+      const back = part(new THREE.CapsuleGeometry(0.2, 0.55, 6, 14), hairM, u.head, 0, -0.38, -0.16);
+      back.scale.set(1.25, 1, 0.6);
+      // 얼음 왕관
+      const crown = new THREE.Group();
+      crown.position.set(0, 0.24, -0.02);
+      crown.rotation.x = -0.15;
+      u.head.add(crown);
+      const ring = part(new THREE.TorusGeometry(0.2, 0.022, 8, 28), silver, crown);
+      ring.rotation.x = Math.PI / 2;
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        const h = i === 0 ? 0.32 : 0.14 + (i % 2) * 0.08;
+        const spike = part(new THREE.ConeGeometry(0.035, h, 6), ice, crown, Math.sin(a) * 0.2, h / 2, Math.cos(a) * 0.2);
+        spike.rotation.set(Math.cos(a) * 0.25, 0, -Math.sin(a) * 0.25);
+      }
+      // 바닥까지 내려오는 드레스
+      const skirt = new THREE.LatheGeometry([
+        new THREE.Vector2(0.27, 0.0), new THREE.Vector2(0.33, -0.15), new THREE.Vector2(0.45, -0.45),
+        new THREE.Vector2(0.58, -0.75), new THREE.Vector2(0.62, -0.8), new THREE.Vector2(0.0, -0.8),
+      ], 28);
+      const dressM = new THREE.MeshStandardMaterial({ color: '#cbe9ff', roughness: 0.35, metalness: 0.15, emissive: '#5fb6ff', emissiveIntensity: 0.18 });
+      part(skirt, dressM, u.body, 0, 0.85, 0);
+      // 반투명 망토
+      const capeM = new THREE.MeshStandardMaterial({ color: '#a8d8ff', transparent: true, opacity: 0.55, side: THREE.DoubleSide, roughness: 0.2, emissive: '#5fb6ff', emissiveIntensity: 0.3 });
+      const cape = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.7, 1.25, 20, 1, true, Math.PI * 0.62, Math.PI * 0.76), capeM);
+      cape.position.set(0, 0.68, -0.04);
+      u.body.add(cape);
+      // 별 지팡이 (오른손)
+      const wand = new THREE.Group();
+      wand.position.set(0.07, -0.44, 0.02);
+      wand.rotation.x = -1.1;
+      u.arms[0].add(wand);
+      part(new THREE.CylinderGeometry(0.015, 0.02, 0.6, 8), silver, wand, 0, 0.25, 0);
+      const star = part(new THREE.OctahedronGeometry(0.08), glow('#e8f6ff', 6), wand, 0, 0.58, 0);
+      // 주위를 도는 얼음 결정
+      const orbit = new THREE.Group();
+      orbit.position.y = 1.2;
+      elf.add(orbit);
+      const flakes = [];
+      for (let i = 0; i < 6; i++) {
+        const f = part(new THREE.OctahedronGeometry(0.045), ice, orbit);
+        f.userData.a = (i / 6) * Math.PI * 2;
+        flakes.push(f);
+      }
+      let t = 0;
+      u.extra = (dt) => {
+        t += dt;
+        star.rotation.y += dt * 3;
+        star.scale.setScalar(1 + Math.sin(t * 6) * 0.2);
+        for (const f of flakes) {
+          const a = f.userData.a + t * 1.2;
+          f.position.set(Math.cos(a) * 0.75, Math.sin(t * 2 + f.userData.a * 2) * 0.35, Math.sin(a) * 0.75);
+          f.rotation.y += dt * 4;
+        }
+      };
+    },
+  },
+};
+
+export function makeCostumedElf(name, skin) {
+  const c = COSTUMES[name];
+  const elf = makeElf(c.outfit, skin);
+  c.dress(elf);
+  return elf;
 }

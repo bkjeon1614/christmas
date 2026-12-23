@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createWorld } from './world.js';
 import { createSnow } from './snow.js';
-import { makeElf, animateElf, recolorElf, ELF_OUTFITS, SKINS } from './elf.js';
+import { makeElf, makeCostumedElf, animateElf, recolorElf, ELF_OUTFITS, SKINS } from './elf.js';
 import { createEffects } from './effects.js';
 import { createAudio } from './audio.js';
 import { heightAt, labelSprite, seeded } from './util.js';
@@ -101,6 +101,8 @@ const cam = { yaw: 0.15, pitch: 0.3, dist: coarse ? 11 : 9.5, target: new THREE.
 let elf;
 const npcs = [];
 
+// 이름별 특별 의상 (elf.js 의 COSTUMES)
+const NPC_COSTUMES = { 봉구리: 'rudolph', 라비나: 'snowqueen' };
 const NPC_NAMES = ['루루', '토리', '모카', '보리', '하루', '솜이', '별이', '단비', '콩이', '누리', '도토', '라온', '봉구리', '라비나'];
 
 async function build() {
@@ -129,10 +131,11 @@ async function build() {
 
   const rnd = seeded(77);
   for (let i = 0; i < NPC_NAMES.length; i++) {
-    const e = makeElf(ELF_OUTFITS[i % ELF_OUTFITS.length], SKINS[i % SKINS.length]);
+    const costume = NPC_COSTUMES[NPC_NAMES[i]];
+    const e = costume ? makeCostumedElf(costume, SKINS[0]) : makeElf(ELF_OUTFITS[i % ELF_OUTFITS.length], SKINS[i % SKINS.length]);
     const a = rnd() * Math.PI * 2, r = 9 + rnd() * 12;
     e.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-    const tag = labelSprite(`요정 ${NPC_NAMES[i]}`, { scale: 0.6, accent: 'rgba(255,255,255,0.35)' });
+    const tag = labelSprite(`${costume ? '✨ ' : ''}요정 ${NPC_NAMES[i]}`, { scale: 0.6, accent: costume ? '#ffd36b' : 'rgba(255,255,255,0.35)' });
     tag.position.y = 2.75;
     e.add(tag);
     scene.add(e);
@@ -640,7 +643,7 @@ function loop() {
   composer.render(dt);
 }
 
-if (new URLSearchParams(location.search).has('debug')) window.__game = { player, cam, get effects() { return effects; }, get world() { return world; } };
+if (new URLSearchParams(location.search).has('debug')) window.__game = { player, cam, npcs, get effects() { return effects; }, get world() { return world; } };
 
 build().catch((err) => {
   console.error(err);

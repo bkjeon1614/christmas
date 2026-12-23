@@ -101,7 +101,7 @@ const cam = { yaw: 0.15, pitch: 0.3, dist: coarse ? 11 : 9.5, target: new THREE.
 let elf;
 const npcs = [];
 
-const NPC_NAMES = ['루루', '토리', '모카', '보리', '하루', '솜이', '별이', '단비', '콩이', '누리', '도토', '라온'];
+const NPC_NAMES = ['루루', '토리', '모카', '보리', '하루', '솜이', '별이', '단비', '콩이', '누리', '도토', '라온', '봉구리', '라비나'];
 
 async function build() {
   setLoad(0.05);
@@ -128,7 +128,7 @@ async function build() {
   scene.add(elf);
 
   const rnd = seeded(77);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < NPC_NAMES.length; i++) {
     const e = makeElf(ELF_OUTFITS[i % ELF_OUTFITS.length], SKINS[i % SKINS.length]);
     const a = rnd() * Math.PI * 2, r = 9 + rnd() * 12;
     e.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);

@@ -206,6 +206,8 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     const foe = game.foe;
     const fp = foe.elf.position;
     const s = foe.stat;
+    // 바보 외치기에 웃느라 잠깐 멈춘다
+    foe.stun = Math.max(0, (foe.stun || 0) - dt);
     // 카메라와 내 요정은 상대를 바라본다
     const dx = fp.x - player.pos.x, dz = fp.z - player.pos.z;
     let dy = Math.atan2(-dx, -dz) - cam.yaw;
@@ -226,7 +228,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
       foe.strafe = Math.random() < 0.5 ? -1 : 1;
       foe.strafeT = 0.6 + Math.random() * 1.4;
     }
-    const want = tangent.multiplyScalar(s.speed).addScaledVector(to, radial * s.speed * 0.6);
+    const want = tangent.multiplyScalar(foe.stun > 0 ? 0 : s.speed).addScaledVector(to, radial * s.speed * 0.6);
     foe.vel.lerp(want, 1 - Math.exp(-dt * 6));
     fp.addScaledVector(foe.vel, dt);
     keepInArena(fp);
@@ -235,7 +237,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
 
     foe.npc.wait = 1;
     game.foeCd -= dt;
-    if (game.foeCd <= 0) {
+    if (game.foeCd <= 0 && !(foe.stun > 0)) {
       const from = fp.clone().setY(1.6);
       const T = Math.max(0.4, from.distanceTo(player.pos) / 14);
       const aim = player.pos.clone().addScaledVector(player.vel, T * 0.7);
@@ -546,8 +548,9 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     { id: 'fire', name: '화염구', icon: '🔥', cd: 6 },
     { id: 'bolt', name: '천둥 번개', icon: '⚡', cd: 9 },
     { id: 'meteor', name: '별똥별 비', icon: '☄️', cd: 15 },
+    { id: 'babo', name: '우진이 바보', icon: '📢', cd: 3 },
   ];
-  const spellCd = [0, 0, 0, 0, 0, 0];
+  const spellCd = [0, 0, 0, 0, 0, 0, 0];
   const spells = [];
   let shieldT = 0;
   const iceGeo = new THREE.ConeGeometry(0.14, 1.1, 8).rotateX(Math.PI / 2);
@@ -609,10 +612,91 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
       castFireball(origin, target);
     } else if (sp.id === 'bolt') {
       castLightning(target);
+    } else if (sp.id === 'babo') {
+      castBabo();
     } else if (sp.id === 'meteor') {
       castMeteors(target);
     }
     return true;
+  }
+
+  /* ------------------------------------------------ 바보 외치기 */
+  const baboTex = canvasTexture(640, 260, (g, w, h) => {
+    // 만화 말풍선
+    g.fillStyle = '#fff36b';
+    g.strokeStyle = '#1a1a1a';
+    g.lineWidth = 10;
+    g.beginPath();
+    const spikes = 18;
+    for (let i = 0; i <= spikes * 2; i++) {
+      const a = (i / (spikes * 2)) * Math.PI * 2;
+      const r = i % 2 ? 0.86 : 1;
+      const x = w / 2 + Math.cos(a) * (w / 2 - 14) * r;
+      const y = h / 2 + Math.sin(a) * (h / 2 - 14) * r;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.font = "92px 'Jua', sans-serif";
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 14;
+    g.strokeStyle = '#ffffff';
+    g.strokeText('우진이 바보~!', w / 2, h / 2 + 6);
+    g.fillStyle = '#e8203a';
+    g.fillText('우진이 바보~!', w / 2, h / 2 + 6);
+  });
+  const babos = [];
+
+  function speakBabo() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const u = new SpeechSynthesisUtterance('우진이 바보');
+      u.lang = 'ko-KR';
+      u.pitch = 1.8;
+      u.rate = 1.05;
+      const voice = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith('ko'));
+      if (voice) u.voice = voice;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch { /* 음성 합성이 막힌 환경 */ }
+  }
+
+  function castBabo() {
+    speakBabo();
+    audio.boing();
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: baboTex, transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(0.9, 0.9, 0.9) }));
+    s.renderOrder = 12;
+    scene.add(s);
+    babos.push({ s, t: 0, base: player.pos.clone(), wob: Math.random() * 6 });
+    const head = player.pos.clone().setY(player.pos.y + 2.6);
+    const cols = [new THREE.Color(2.4, 0.4, 0.5), new THREE.Color(2.4, 2.2, 0.4), new THREE.Color(0.4, 1.6, 2.6), new THREE.Color(0.6, 2.2, 0.8)];
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * TAU;
+      effects.burst(head, new THREE.Vector3(Math.cos(a) * 4, 3 + Math.random() * 4, Math.sin(a) * 4), cols[i % 4], 1 + Math.random() * 0.6, 1.5, 5);
+    }
+    if (game?.kind === 'duel' && game.count <= 0) game.foe.stun = 1.4;
+    // 근처 요정들이 돌아본다
+    for (const n of npcs) if (!n.dueling && n.elf.position.distanceTo(player.pos) < 10) n.wait = Math.max(n.wait, 1.5);
+  }
+
+  function updateBabos(dt) {
+    for (let i = babos.length - 1; i >= 0; i--) {
+      const b = babos[i];
+      b.t += dt;
+      const pop = b.t < 0.25 ? b.t / 0.25 : 1 + Math.sin(b.t * 10) * 0.04 * Math.max(0, 1 - b.t);
+      const k = pop * (b.t < 0.25 ? 1.25 - (0.25 - b.t) : 1);
+      b.s.scale.set(4.4 * k, 1.8 * k, 1);
+      b.s.position.set(player.pos.x, player.pos.y + 3.4 + b.t * 0.6, player.pos.z);
+      b.s.material.rotation = Math.sin(b.t * 12 + b.wob) * 0.08;
+      b.s.material.opacity = b.t > 1.8 ? Math.max(0, 1 - (b.t - 1.8) / 0.5) : 1;
+      if (b.t > 2.3) {
+        scene.remove(b.s);
+        b.s.material.dispose();
+        babos.splice(i, 1);
+      }
+    }
   }
 
   /* ------------------------------------------------ 화려한 마법 (화염구·번개·별똥별) */
@@ -879,6 +963,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
   function updateSpells(dt) {
     for (let i = 0; i < spellCd.length; i++) spellCd[i] = Math.max(0, spellCd[i] - dt);
     updateBigSpells(dt);
+    updateBabos(dt);
     shieldT = Math.max(0, shieldT - dt);
     shield.visible = shieldT > 0;
     if (shield.visible) {

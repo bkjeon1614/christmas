@@ -346,6 +346,27 @@ export function createAudio() {
         o.stop(t + 0.32);
       }
     },
+    // 띠용~ 하는 우스운 소리
+    boing() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(220, t);
+      o.frequency.exponentialRampToValueAtTime(880, t + 0.12);
+      o.frequency.exponentialRampToValueAtTime(330, t + 0.45);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 14;
+      const lg = ctx.createGain();
+      lg.gain.value = 40;
+      lfo.connect(lg).connect(o.frequency);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.2, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+      o.connect(g).connect(sfxBus);
+      for (const x of [o, lfo]) { x.start(t); x.stop(t + 0.65); }
+    },
     fireCast() {
       if (!ctx) return;
       const t = ctx.currentTime;

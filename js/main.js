@@ -196,7 +196,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT') openTeleport();
   if (e.code === 'KeyR') openMounts();
   if (e.code === 'KeyF') minigames.tap();
-  if (/^Digit[1-6]$/.test(e.code)) minigames.cast(Number(e.code.slice(-1)) - 1);
+  if (/^Digit[1-7]$/.test(e.code)) minigames.cast(Number(e.code.slice(-1)) - 1);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());

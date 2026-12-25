@@ -189,6 +189,8 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'Escape' && minigames.active) { minigames.quit(); return; }
+  // ⌘ 를 누른 채로는 macOS 가 다른 키의 keyup 을 보내지 않아 키가 눌린 채 남는다
+  if (e.metaKey) return;
   keys.add(e.code);
   if (e.code === 'Space') { e.preventDefault(); jump(); }
   if (e.code === 'KeyE' || e.code === 'Enter') doAction();
@@ -198,13 +200,25 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') minigames.tap();
   if (/^Digit[1-7]$/.test(e.code)) minigames.cast(Number(e.code.slice(-1)) - 1);
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.key === 'Meta') keys.clear();
+});
+// 키를 뗀 신호를 놓치면 요정이 혼자 걸어가므로, 놓칠 수 있는 상황마다 비운다
+const releaseAll = () => keys.clear();
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+// 오른쪽 클릭 메뉴가 떠 있는 동안에는 keyup 이 오지 않는다. 게임 화면에서는 메뉴를 띄우지 않는다
+addEventListener('contextmenu', (e) => {
+  releaseAll();
+  if (!typing(e)) e.preventDefault();
+});
 
 // 카메라 드래그
 let drag = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (drag) return;
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() };
   canvas.setPointerCapture(e.pointerId);
 });
@@ -219,13 +233,14 @@ canvas.addEventListener('pointermove', (e) => {
 const endDrag = (e) => {
   if (drag?.id !== e.pointerId) return;
   // 거의 움직이지 않은 짧은 터치·클릭은 미니게임 입력(눈덩이 던지기)으로 본다
-  if (e.type === 'pointerup' && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8 && performance.now() - drag.t < 450) {
+  if (e.type === 'pointerup' && e.button === 0 && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8 && performance.now() - drag.t < 450) {
     minigames?.tap(e.clientX, e.clientY);
   }
   drag = null;
 };
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('lostpointercapture', endDrag);
 canvas.addEventListener('wheel', (e) => {
   cam.dist = THREE.MathUtils.clamp(cam.dist + e.deltaY * 0.01, 4, 24);
 }, { passive: true });

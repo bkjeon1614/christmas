@@ -1762,6 +1762,7 @@ export function createWorld(scene, { lowQuality }) {
     },
     setDemon,
     demon,
+    landmarks: { carousel: cp.clone(), ferris: fp.clone() },
     panic: false,
     setShadowQuality(low) {
       moonLight.shadow.mapSize.setScalar(low ? 1024 : 4096);

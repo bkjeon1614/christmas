@@ -220,6 +220,9 @@ export function createEffects(scene, audio) {
   let sleighT = -1;
   const SLEIGH_DUR = 26;
 
+  /* ------------------------------------------------ 포털 */
+  const portals = [];
+
   /* ------------------------------------------------ 편지 */
   const letters = [];
   const envGeo = new THREE.BoxGeometry(0.6, 0.4, 0.04);
@@ -259,6 +262,23 @@ export function createEffects(scene, audio) {
       return true;
     },
     sendLetter,
+    // 텔레포트 포털: 바닥 고리에서 빛이 소용돌이치며 솟는다
+    portal(pos) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.6, 0.9, 3.2), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      }));
+      ring.position.copy(pos).setY(pos.y + 0.06);
+      scene.add(ring);
+      portals.push({ ring, t: 0, pos: pos.clone() });
+      for (let i = 0; i < 120; i++) {
+        const a = (i / 120) * TAU * 3;
+        const r = 1.1;
+        const p = pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.1 + (i / 120) * 0.4, Math.sin(a) * r));
+        const v = new THREE.Vector3(-Math.sin(a) * 2.5, 3 + Math.random() * 3, Math.cos(a) * 2.5);
+        const c = i % 3 ? tmpC.setRGB(1.2, 0.7, 2.8) : tmpC.setRGB(0.6, 2.0, 2.8);
+        parts.emit(p, v, c, 1.0 + Math.random() * 0.6, { drag: 1.5, grav: -0.5 });
+      }
+    },
     sparkle(pos, color, n = 40) {
       for (let i = 0; i < n; i++) {
         const u = Math.random() * 2 - 1, a = Math.random() * TAU, s = Math.sqrt(1 - u * u);
@@ -330,6 +350,14 @@ export function createEffects(scene, audio) {
         L.m.rotation.set(Math.sin(t * 3) * 0.3, t * 2, Math.cos(t * 2) * 0.2);
         if (Math.random() < 0.6) parts.emit(L.m.position, tmpV.set((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)), tmpC.setRGB(2.4, 2.2, 1.5), 1.2, { drag: 1 });
         if (k >= 1) { scene.remove(L.m); letters.splice(i, 1); }
+      }
+      for (let i = portals.length - 1; i >= 0; i--) {
+        const p = portals[i];
+        p.t += dt;
+        p.ring.scale.setScalar(1 + Math.sin(Math.min(1, p.t / 0.9) * Math.PI) * 0.6);
+        p.ring.rotation.y += dt * 4;
+        p.ring.material.opacity = Math.max(0, 1 - p.t / 1.1);
+        if (p.t > 1.1) { scene.remove(p.ring); portals.splice(i, 1); }
       }
       parts.update(dt, t);
     },

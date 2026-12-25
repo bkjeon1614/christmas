@@ -177,6 +177,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); jump(); }
   if (e.code === 'KeyE' || e.code === 'Enter') doAction();
   if (e.code === 'KeyM') toggleMusic();
+  if (e.code === 'KeyT') openTeleport();
   if (e.code === 'KeyF') minigames.tap();
   if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') minigames.cast(Number(e.code.slice(-1)) - 1);
 });
@@ -464,6 +465,79 @@ function openElfModal() {
   );
 }
 
+/* ---------------------------------------------- 텔레포트 */
+let snapCamera = false;
+
+function teleportPoints() {
+  // 장소 안쪽(광장 중심 방향)으로 조금 떨어진 자리에 내린다
+  const near = (p, back) => {
+    const v = new THREE.Vector3(p.x, 0, p.z);
+    const len = v.length();
+    return len > 1e-3 ? v.multiplyScalar(Math.max(0, len - back) / len) : v.set(0, 0, 8);
+  };
+  const spot = (id) => world.hotspots.find((h) => h.id === id)?.pos;
+  // [아이콘, 이름, 도착 위치, 도착해서 바라볼 곳]
+  const at = (icon, name, target, back) => [icon, name, near(target, back), target.clone()];
+  const list = [
+    ['🎄', '크리스마스 트리', new THREE.Vector3(0, 0, 9), new THREE.Vector3(0, 0, 0)],
+    at('💌', '카드 우체통', spot('card'), 2.6),
+    at('✉️', '산타의 책상', spot('letter'), 2.8),
+    at('🏮', '소원 우물', spot('wish'), 3),
+    at('🛷', '썰매 종', spot('sleigh'), 2.6),
+    at('🎆', '불꽃놀이', spot('fireworks'), -2),
+    at('🧝', '요정 꾸미기 거울', spot('mirror'), -2),
+    at('🎁', '선물 받기', spot('gifts'), -2.2),
+    at('☃️', '눈덩이 과녁', spot('snowball'), -2.2),
+    at('⚔️', '눈싸움 결투', spot('duel'), -2.2),
+    at('🔮', '마왕의 구슬', spot('boss'), -2.4),
+    at('🎠', '회전목마', world.landmarks.carousel, 8),
+    at('🎡', '대관람차', world.landmarks.ferris, 16),
+  ];
+  for (const n of npcs) {
+    const p = n.elf.position;
+    list.push(['✨', `요정 ${n.name}`, new THREE.Vector3(p.x + 1.4, 0, p.z + 1.4), p.clone()]);
+  }
+  return list;
+}
+
+function teleportTo(dest, look) {
+  closeModal();
+  effects.portal(player.pos.clone());
+  audio.magic();
+  // 포털이 열린 뒤 이동
+  setTimeout(() => {
+    player.pos.copy(dest);
+    player.vel.set(0, 0, 0);
+    player.vy = 0;
+    collide(player.pos, 0.45);
+    player.pos.y = heightAt(player.pos.x, player.pos.z);
+    // 카메라가 목적지를 바라보도록 플레이어 뒤에 둔다
+    const lx = look.x - player.pos.x, lz = look.z - player.pos.z;
+    cam.yaw = Math.hypot(lx, lz) > 0.1 ? Math.atan2(-lx, -lz) : Math.atan2(player.pos.x, player.pos.z);
+    player.facing = Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw));
+    cam.target.set(player.pos.x, player.pos.y + 1.5, player.pos.z);
+    snapCamera = true;
+    effects.portal(player.pos.clone());
+    audio.chime();
+  }, 450);
+}
+
+function openTeleport() {
+  if (!started || isModalOpen()) return;
+  if (minigames.active) return toast('미니게임 중에는 텔레포트할 수 없어요');
+  const grid = el('div', { class: 'tp-grid' });
+  for (const [icon, name, pos, look] of teleportPoints()) {
+    const b = el('button', { type: 'button', class: 'tp-dest' }, el('span', { text: icon }), name);
+    b.addEventListener('click', () => teleportTo(pos, look));
+    grid.append(b);
+  }
+  openModal(
+    el('h2', { text: '🌀 텔레포트' }),
+    el('p', { class: 'lead', text: '가고 싶은 곳을 고르면 포털을 타고 바로 이동해요. (단축키 T)' }),
+    grid,
+  );
+}
+
 function openHelp() {
   const rows = coarse
     ? [['이동', '왼쪽 조이스틱'], ['시점', '화면 드래그'], ['점프', '점프 버튼'], ['상호작용', '노란 버튼']]
@@ -483,6 +557,7 @@ function toggleMusic() {
 $('btnMusic').addEventListener('click', toggleMusic);
 $('btnElf').addEventListener('click', openElfModal);
 $('btnHelp').addEventListener('click', openHelp);
+$('btnTeleport').addEventListener('click', openTeleport);
 $('btnQuality').addEventListener('click', () => {
   lowQuality = !lowQuality;
   store.set('lowQuality', lowQuality);
@@ -643,6 +718,7 @@ function updateCamera(dt) {
     camera.lookAt(tmp.lerpVectors(cam.target, new THREE.Vector3(0, 8, 0), e));
     return;
   }
+  if (snapCamera) { camera.position.copy(desired); snapCamera = false; }
   camera.position.lerp(desired, 1 - Math.exp(-dt * 10));
   camera.lookAt(cam.target);
 }

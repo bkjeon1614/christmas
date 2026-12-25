@@ -435,6 +435,26 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
+/* ---------- 텔레포트 ---------- */
+.tp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.tp-dest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-line);
+  background: rgba(255, 255, 255, 0.06);
+  text-align: left;
+  font-size: 14.5px;
+}
+.tp-dest:hover { border-color: #b98cff; box-shadow: 0 0 12px rgba(185, 140, 255, 0.35); }
+.tp-dest span { font-size: 20px; }
+@media (max-width: 560px) {
+  .hud-buttons { gap: 6px; right: 10px; }
+  .hud-buttons button { width: 40px; height: 40px; font-size: 17px; }
+}
+
 /* ---------- 마법 ---------- */
 #magicBar {
   position: absolute;

@@ -346,6 +346,19 @@ export function createAudio() {
         o.stop(t + 0.32);
       }
     },
+    fireCast() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      noise(t, 0.7, { type: 'bandpass', freq: 300, sweep: 1800, q: 0.8, vel: 0.3, dest: sfxBus });
+      noise(t, 0.9, { type: 'lowpass', freq: 400, sweep: 120, vel: 0.25, dest: sfxBus });
+    },
+    thunder() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      noise(t, 0.25, { type: 'highpass', freq: 2500, vel: 0.5, dest: sfxBus });
+      noise(t + 0.05, 2.6, { type: 'lowpass', freq: 700, sweep: 60, q: 0.7, vel: 0.8, dest: sfxBus });
+      for (let i = 0; i < 6; i++) noise(t + 0.1 + Math.random() * 0.4, 0.06, { freq: 3000, vel: 0.2, dest: sfxBus });
+    },
     jump() {
       if (!ctx) return;
       bell(ctx.currentTime, 91, 0.06, 0.4, sfxBus);

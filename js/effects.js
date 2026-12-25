@@ -71,7 +71,7 @@ const FW_COLORS = [
 ];
 
 export function createEffects(scene, audio) {
-  const parts = new Particles(9000);
+  const parts = new Particles(16000);
   scene.add(parts.points);
   const rockets = [];
   // 조명 개수가 바뀌면 셰이더가 다시 컴파일되므로 섬광용 조명 하나를 재사용한다
@@ -277,6 +277,13 @@ export function createEffects(scene, audio) {
         const v = new THREE.Vector3(-Math.sin(a) * 2.5, 3 + Math.random() * 3, Math.cos(a) * 2.5);
         const c = i % 3 ? tmpC.setRGB(1.2, 0.7, 2.8) : tmpC.setRGB(0.6, 2.0, 2.8);
         parts.emit(p, v, c, 1.0 + Math.random() * 0.6, { drag: 1.5, grav: -0.5 });
+      }
+    },
+    // 입자 하나하나 직접 방출 (마법 이펙트용). n 개를 같은 속도 주변으로 흩뿌린다
+    burst(pos, vel, color, life, drag = 2, grav = 0, n = 1) {
+      for (let i = 0; i < n; i++) {
+        const v = n > 1 ? tmpV.copy(vel).add(new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6)) : vel;
+        parts.emit(pos, v, color, life, { drag, grav });
       }
     },
     sparkle(pos, color, n = 40) {

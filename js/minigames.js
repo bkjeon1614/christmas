@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { el, openModal, closeModal, store } from './ui.js';
 import { canvasTexture } from './util.js';
 import { animateElf } from './elf.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
 const $ = (id) => document.getElementById(id);
@@ -13,7 +14,7 @@ export const MINIGAMES = {
   snowball: { title: '☃️ 눈덩이 과녁', rule: '화면을 클릭(탭)한 곳으로 눈덩이가 날아가요. 과녁 가운데일수록 점수가 높아요 (3·2·1점). 눈덩이 20개, 제한 시간 45초!' },
 };
 
-export function createMinigames({ scene, camera, world, player, cam, effects, audio, setFacing, npcs }) {
+export function createMinigames({ scene, camera, world, player, cam, effects, audio, setFacing, npcs, fx }) {
   let game = null;
   const hud = $('mgHud');
 
@@ -542,8 +543,11 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     { id: 'ice', name: '얼음 창', icon: '❄️', cd: 3 },
     { id: 'star', name: '별빛 폭발', icon: '⭐', cd: 10 },
     { id: 'shield', name: '눈꽃 방패', icon: '🛡️', cd: 12 },
+    { id: 'fire', name: '화염구', icon: '🔥', cd: 6 },
+    { id: 'bolt', name: '천둥 번개', icon: '⚡', cd: 9 },
+    { id: 'meteor', name: '별똥별 비', icon: '☄️', cd: 15 },
   ];
-  const spellCd = [0, 0, 0];
+  const spellCd = [0, 0, 0, 0, 0, 0];
   const spells = [];
   let shieldT = 0;
   const iceGeo = new THREE.ConeGeometry(0.14, 1.1, 8).rotateX(Math.PI / 2);
@@ -598,11 +602,267 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
         game.foe.elf.position.add(target.pos.clone().sub(origin).setY(0).normalize().multiplyScalar(2.5));
         effects.sparkle(target.pos, new THREE.Color(3, 2.4, 0.9), 80);
       }
-    } else {
+    } else if (sp.id === 'shield') {
       shieldT = 4;
       audio.chime();
+    } else if (sp.id === 'fire') {
+      castFireball(origin, target);
+    } else if (sp.id === 'bolt') {
+      castLightning(target);
+    } else if (sp.id === 'meteor') {
+      castMeteors(target);
     }
     return true;
+  }
+
+  /* ------------------------------------------------ 화려한 마법 (화염구·번개·별똥별) */
+  const big = [];
+  const spellLight = new THREE.PointLight('#ffaa55', 0, 70, 1.6);
+  spellLight.userData.t = 9;
+  spellLight.userData.peak = 0;
+  scene.add(spellLight);
+  const blastGeo = new THREE.SphereGeometry(1, 24, 16);
+  const coreGeo = new THREE.SphereGeometry(0.38, 16, 12);
+  const glowGeo = new THREE.SphereGeometry(0.7, 16, 12);
+  const C = (r, g, b) => new THREE.Color(r, g, b);
+  const FIRE_COLS = [C(3.5, 1.4, 0.3), C(3.2, 0.7, 0.1), C(3.5, 2.6, 0.8), C(2.4, 0.3, 0.05)];
+
+  function lightAt(pos, color, peak) {
+    spellLight.position.copy(pos).setY(Math.max(pos.y, 1.5));
+    spellLight.color.set(color);
+    spellLight.userData.t = 0;
+    spellLight.userData.peak = peak;
+  }
+
+  function aimPoint(target, origin, dist = 14) {
+    if (target?.kind === 'boss') {
+      const dir = new THREE.Vector3(player.pos.x, 0, player.pos.z).normalize();
+      return dir.multiplyScalar(world.demon.radiusAt(10) + 0.3).setY(10);
+    }
+    if (target) return target.pos.clone();
+    const f = new THREE.Vector3(Math.sin(player.facing), 0, Math.cos(player.facing));
+    return origin.clone().addScaledVector(f, dist).setY(0);
+  }
+
+  // 범위 피해: 보스는 몸통 표면까지 거리, 결투 상대는 몸 중심까지 거리
+  function aoe(pos, radius, bossDmg, duelDmg) {
+    if (game?.kind === 'boss' && game.phase === 'fight') {
+      const y = Math.min(Math.max(pos.y, 2), world.demon.top);
+      if (Math.hypot(pos.x, pos.z) - world.demon.radiusAt(y) < radius) damageBoss(bossDmg, pos);
+    } else if (game?.kind === 'duel' && game.count <= 0) {
+      const f = game.foe.elf.position;
+      const d = Math.hypot(pos.x - f.x, pos.z - f.z);
+      if (d < radius && pos.y < f.y + 2.5 + radius) {
+        game.foeHp = Math.max(0, game.foeHp - duelDmg);
+        const away = new THREE.Vector3(f.x - pos.x, 0, f.z - pos.z);
+        if (away.lengthSq() < 1e-4) away.set(1, 0, 0);
+        f.add(away.normalize().multiplyScalar(2.2));
+        audio.blip('great');
+      }
+    }
+  }
+
+  function explode(pos, scale = 1, palette = FIRE_COLS) {
+    const p = pos.clone();
+    for (let i = 0; i < 220 * scale; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * TAU, s = Math.sqrt(1 - u * u);
+      const sp = (6 + Math.random() * 12) * scale;
+      effects.burst(p, new THREE.Vector3(s * Math.cos(a) * sp, Math.abs(u) * sp * 0.9 + 2, s * Math.sin(a) * sp), palette[i % palette.length], 0.6 + Math.random() * 0.8, 2.4, 6);
+    }
+    // 불기둥 연기 같은 위로 솟는 불씨
+    for (let i = 0; i < 60 * scale; i++) {
+      effects.burst(p, new THREE.Vector3((Math.random() - 0.5) * 3, 6 + Math.random() * 10, (Math.random() - 0.5) * 3).multiplyScalar(scale), palette[2], 1.2 + Math.random(), 1.2, -1);
+    }
+    const ball = new THREE.Mesh(blastGeo, new THREE.MeshBasicMaterial({ color: palette[0].clone().multiplyScalar(0.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ball.position.copy(p);
+    scene.add(ball);
+    big.push({ type: 'blast', mesh: ball, t: 0, dur: 0.5, size: 4.5 * scale });
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: palette[2].clone(), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    ring.position.copy(p).setY(Math.max(0.15, p.y - 0.5));
+    scene.add(ring);
+    big.push({ type: 'ring', mesh: ring, t: 0, dur: 0.7, size: 14 * scale });
+    lightAt(p, palette === FIRE_COLS ? '#ff8a3a' : '#b98cff', 4000 * scale);
+    fx.shake(0.7 * scale);
+    fx.flash('rgba(255,170,80,1)', 0.25 * scale);
+    audio.boom();
+  }
+
+  function castFireball(origin, target) {
+    const to = aimPoint(target, origin, 18);
+    const dir = to.clone().sub(origin).normalize();
+    setFacing(Math.atan2(dir.x, dir.z));
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: C(7, 3.2, 0.8) })));
+    g.add(new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: C(2.4, 0.6, 0.1), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })));
+    g.position.copy(origin).addScaledVector(dir, 0.8);
+    scene.add(g);
+    big.push({ type: 'fire', mesh: g, v: dir.multiplyScalar(22), life: 1.8 });
+    audio.fireCast();
+    fx.shake(0.15);
+  }
+
+  // 중간점 흔들기로 지그재그 번개 경로를 만든다
+  function boltPath(a, b, depth, spread) {
+    let pts = [a.clone(), b.clone()];
+    for (let d = 0; d < depth; d++) {
+      const next = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const m = pts[i].clone().lerp(pts[i + 1], 0.5);
+        const len = pts[i].distanceTo(pts[i + 1]);
+        m.add(new THREE.Vector3((Math.random() - 0.5) * len * spread, (Math.random() - 0.5) * len * spread * 0.3, (Math.random() - 0.5) * len * spread));
+        next.push(pts[i], m);
+      }
+      next.push(pts[pts.length - 1]);
+      pts = next;
+    }
+    return pts;
+  }
+
+  function boltMesh(pts, width, color, opacity = 1) {
+    const geos = [];
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const len = a.distanceTo(b);
+      const geo = new THREE.CylinderGeometry(width, width, len, 4, 1, true);
+      const q = new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize());
+      geo.applyMatrix4(new THREE.Matrix4().compose(a.clone().lerp(b, 0.5), q, new THREE.Vector3(1, 1, 1)));
+      geos.push(geo);
+    }
+    const merged = mergeGeometries(geos);
+    return new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+  }
+
+  function buildBolt(from, to) {
+    const g = new THREE.Group();
+    const main = boltPath(from, to, 6, 0.32);
+    g.add(boltMesh(main, 0.08, C(2.6, 3, 4.2)));
+    g.add(boltMesh(main, 0.3, C(0.35, 0.5, 1.5), 0.45));
+    for (let k = 0; k < 4; k++) {
+      const start = main[Math.floor(main.length * (0.15 + Math.random() * 0.5))];
+      const end = start.clone().add(new THREE.Vector3((Math.random() - 0.5) * 12, -4 - Math.random() * 8, (Math.random() - 0.5) * 12));
+      const br = boltPath(start, end, 4, 0.4);
+      g.add(boltMesh(br, 0.045, C(1.8, 2.2, 3.6)));
+    }
+    return g;
+  }
+
+  function castLightning(target) {
+    const origin = player.pos.clone().setY(player.pos.y + 1.5);
+    const to = aimPoint(target, origin, 12);
+    if (!target) to.y = 0;
+    const from = to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 38, (Math.random() - 0.5) * 6));
+    const bolt = buildBolt(from, to);
+    scene.add(bolt);
+    big.push({ type: 'bolt', mesh: bolt, t: 0, dur: 0.55, from, to, flick: 0 });
+    // 내 손에서도 작은 전기
+    effects.burst(origin, new THREE.Vector3(0, 2, 0), C(1.5, 2.2, 4), 0.4, 3, 0, 40);
+    for (let i = 0; i < 260; i++) {
+      const u = Math.random(), a = Math.random() * TAU;
+      const sp = 4 + Math.random() * 14;
+      effects.burst(to, new THREE.Vector3(Math.cos(a) * sp, u * sp, Math.sin(a) * sp), i % 3 ? C(1.6, 2.4, 5) : C(4, 4.5, 6), 0.4 + Math.random() * 0.6, 3, 4);
+    }
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: C(1.5, 2.2, 5), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    ring.position.copy(to).setY(0.15);
+    scene.add(ring);
+    big.push({ type: 'ring', mesh: ring, t: 0, dur: 0.6, size: 10 });
+    lightAt(to, '#9fc8ff', 3200);
+    fx.flash('rgba(200,220,255,1)', 0.35);
+    fx.shake(1.0);
+    audio.thunder();
+    aoe(to, 3.5, 7, 2);
+  }
+
+  function castMeteors(target) {
+    const origin = player.pos.clone().setY(player.pos.y + 1.5);
+    const center = aimPoint(target, origin, 12);
+    center.y = 0;
+    if (target?.kind === 'boss') center.copy(new THREE.Vector3(player.pos.x, 0, player.pos.z).normalize().multiplyScalar(world.demon.radiusAt(4) + 1));
+    for (let i = 0; i < 9; i++) {
+      const a = Math.random() * TAU, r = Math.random() * 5;
+      const land = center.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+      if (target?.kind === 'boss') land.y = 2 + Math.random() * 10;
+      const start = land.clone().add(new THREE.Vector3(-14 + Math.random() * 4, 42, -10 + Math.random() * 4));
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: C(5, 3.5, 7) })));
+      g.add(new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ color: C(1.6, 0.6, 2.6), transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending })));
+      g.position.copy(start);
+      g.visible = false;
+      scene.add(g);
+      big.push({ type: 'meteor', mesh: g, from: start, to: land, t: -i * 0.24, dur: 0.9 });
+    }
+    audio.magic();
+    fx.flash('rgba(190,140,255,1)', 0.2);
+  }
+
+  const METEOR_COLS = [C(2.6, 1.2, 3.6), C(3.5, 2.6, 0.9), C(1.6, 0.8, 3.2), C(3.6, 3.2, 3.6)];
+
+  function updateBigSpells(dt) {
+    // 폭발 조명
+    const L = spellLight.userData;
+    L.t += dt;
+    spellLight.intensity = L.peak * Math.max(0, 1 - L.t / 0.6) ** 2;
+    for (let i = big.length - 1; i >= 0; i--) {
+      const s = big[i];
+      let done = false;
+      if (s.type === 'fire') {
+        s.life -= dt;
+        s.mesh.position.addScaledVector(s.v, dt);
+        s.mesh.children[1].scale.setScalar(1 + Math.sin(performance.now() / 40) * 0.15);
+        const p = s.mesh.position;
+        for (let k = 0; k < 10; k++) {
+          effects.burst(p, s.v.clone().multiplyScalar(-0.15).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3)), FIRE_COLS[k % 4], 0.35 + Math.random() * 0.3, 2, -2);
+        }
+        const hitBoss = game?.kind === 'boss' && game.phase === 'fight' && bossHitTest(p);
+        const f = game?.kind === 'duel' && game.count <= 0 ? game.foe.elf.position : null;
+        const hitFoe = f && Math.hypot(p.x - f.x, p.z - f.z) < 0.9 && p.y < f.y + 2.4;
+        if (hitBoss || hitFoe || p.y < 0.2 || s.life <= 0) {
+          explode(p.clone().setY(Math.max(p.y, 0.4)), 1);
+          aoe(p, 4, 6, 1);
+          done = true;
+        }
+      } else if (s.type === 'meteor') {
+        s.t += dt;
+        if (s.t < 0) continue;
+        s.mesh.visible = true;
+        const k = Math.min(1, s.t / s.dur);
+        s.mesh.position.lerpVectors(s.from, s.to, k * k);
+        const p = s.mesh.position;
+        for (let q = 0; q < 6; q++) {
+          effects.burst(p, new THREE.Vector3((Math.random() - 0.5) * 2, 4 + Math.random() * 3, (Math.random() - 0.5) * 2), METEOR_COLS[q % 4], 0.5 + Math.random() * 0.4, 1.5, 0);
+        }
+        if (k >= 1) {
+          explode(p.clone().setY(Math.max(p.y, 0.4)), 0.55, METEOR_COLS);
+          aoe(p, 3, 2, 1);
+          done = true;
+        }
+      } else if (s.type === 'bolt') {
+        s.t += dt;
+        s.flick += dt;
+        // 번개가 몇 번 다시 내리친다
+        if (s.flick > 0.09 && s.t < s.dur - 0.1) {
+          s.flick = 0;
+          scene.remove(s.mesh);
+          s.mesh.traverse((o) => o.geometry?.dispose());
+          s.mesh = buildBolt(s.from, s.to);
+          scene.add(s.mesh);
+          spellLight.userData.t = Math.min(spellLight.userData.t, 0.1);
+        }
+        s.mesh.visible = Math.random() < 0.85;
+        if (s.t >= s.dur) done = true;
+      } else {
+        s.t += dt;
+        const k = Math.min(1, s.t / s.dur);
+        s.mesh.scale.setScalar(0.4 + (s.size - 0.4) * (1 - (1 - k) ** 3));
+        s.mesh.material.opacity = (1 - k) ** 1.5;
+        if (k >= 1) done = true;
+      }
+      if (done) {
+        scene.remove(s.mesh);
+        s.mesh.traverse((o) => { o.geometry && o.geometry !== blastGeo && o.geometry !== coreGeo && o.geometry !== glowGeo && o.geometry !== ringGeo && o.geometry.dispose(); o.material?.dispose?.(); });
+        big.splice(i, 1);
+      }
+    }
   }
 
   // 방패가 있으면 막고 false 를 돌려준다
@@ -617,7 +877,8 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
   }
 
   function updateSpells(dt) {
-    for (let i = 0; i < 3; i++) spellCd[i] = Math.max(0, spellCd[i] - dt);
+    for (let i = 0; i < spellCd.length; i++) spellCd[i] = Math.max(0, spellCd[i] - dt);
+    updateBigSpells(dt);
     shieldT = Math.max(0, shieldT - dt);
     shield.visible = shieldT > 0;
     if (shield.visible) {

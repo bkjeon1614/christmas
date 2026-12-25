@@ -11,6 +11,7 @@ import { makeElf, makeCostumedElf, animateElf, recolorElf, ELF_OUTFITS, SKINS } 
 import { createEffects } from './effects.js';
 import { createAudio } from './audio.js';
 import { createMinigames } from './minigames.js';
+import { createMount, MOUNTS } from './mounts.js';
 import { heightAt, labelSprite, seeded } from './util.js';
 import {
   el, openModal, closeModal, isModalOpen, toast, showCard, decodeCard, cardLink, CARD_DESIGNS, LIMITS, store,
@@ -97,6 +98,8 @@ const player = {
   grounded: true,
   facing: Math.PI,
   stepDist: 0,
+  airJumps: 0,
+  flip: 0,
 };
 const cam = { yaw: 0.15, pitch: 0.3, dist: coarse ? 11 : 9.5, target: new THREE.Vector3() };
 let elf;
@@ -127,6 +130,19 @@ async function build() {
     scene, camera, world, player, cam, effects, audio,
     setFacing: (a) => { player.facing = a; },
     npcs,
+    fx: {
+      shake: (v) => { cam.shake = Math.max(cam.shake || 0, v); },
+      flash(color, a) {
+        const f = $('flash');
+        f.style.transition = 'none';
+        f.style.background = color;
+        f.style.opacity = String(a);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          f.style.transition = 'opacity 0.45s ease-out';
+          f.style.opacity = '0';
+        }));
+      },
+    },
   });
   const wishes = store.get('wishes', []);
   effects.restoreLanterns(Math.min(40, 14 + wishes.length));
@@ -178,8 +194,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' || e.code === 'Enter') doAction();
   if (e.code === 'KeyM') toggleMusic();
   if (e.code === 'KeyT') openTeleport();
+  if (e.code === 'KeyR') openMounts();
   if (e.code === 'KeyF') minigames.tap();
-  if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') minigames.cast(Number(e.code.slice(-1)) - 1);
+  if (/^Digit[1-6]$/.test(e.code)) minigames.cast(Number(e.code.slice(-1)) - 1);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -241,13 +258,29 @@ const joyEnd = (e) => {
 };
 joyEl.addEventListener('pointerup', joyEnd);
 joyEl.addEventListener('pointercancel', joyEnd);
-$('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jump(); });
+let jumpHeld = false;
+$('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpHeld = true; jump(); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('jumpBtn').addEventListener(ev, () => (jumpHeld = false));
 
 function jump() {
-  if (!player.grounded) return;
-  player.vy = 7.2;
-  player.grounded = false;
-  audio.jump();
+  if (mount?.fly) return;
+  const power = mount ? mount.jump : 7.2;
+  if (player.grounded) {
+    player.vy = power;
+    player.grounded = false;
+    player.airJumps = 1;
+    audio.jump();
+    return;
+  }
+  // 이단 점프: 공중에서 한 번 더, 반짝이며 앞으로 한 바퀴
+  if (player.airJumps > 0) {
+    player.airJumps--;
+    player.vy = power * 0.95;
+    player.flip = 1;
+    effects.sparkle(player.pos.clone().setY(player.pos.y + 0.6), new THREE.Color(1.8, 2.2, 3.2), 50);
+    effects.portal(player.pos.clone().setY(player.pos.y + 0.3));
+    audio.blip('great');
+  }
 }
 
 /* ================================================================ 상호작용 */
@@ -465,6 +498,44 @@ function openElfModal() {
   );
 }
 
+/* ---------------------------------------------- 탈것 */
+let mount = null;
+
+function setMount(id) {
+  if (mount) {
+    scene.remove(mount.group);
+    effects.sparkle(player.pos.clone().setY(player.pos.y + 1), new THREE.Color(2, 2, 2.4), 40);
+    mount = null;
+  }
+  if (!id) return;
+  mount = createMount(id);
+  scene.add(mount.group);
+  effects.portal(player.pos.clone());
+  audio.chime();
+  cam.dist = Math.max(cam.dist, 11);
+}
+
+function openMounts() {
+  if (!started || isModalOpen()) return;
+  if (minigames.active) return toast('미니게임 중에는 탈것을 탈 수 없어요');
+  const grid = el('div', { class: 'tp-grid' });
+  for (const [id, m] of Object.entries(MOUNTS)) {
+    const b = el('button', { type: 'button', class: `tp-dest${mount?.id === id ? ' sel' : ''}` },
+      el('span', { text: m.icon }),
+      el('div', {}, el('b', { text: m.name }), el('small', { style: 'display:block;color:var(--muted);font-size:12px', text: m.desc })));
+    b.addEventListener('click', () => { closeModal(); setMount(id); toast(`${m.icon} ${m.name}에 탔어요! (R 로 내리기)`, 2200); });
+    grid.append(b);
+  }
+  const off = el('button', { class: 'btn-ghost', type: 'button', text: '내리기' });
+  off.addEventListener('click', () => { closeModal(); setMount(null); });
+  openModal(
+    el('h2', { text: '🦌 탈것' }),
+    el('p', { class: 'lead', text: coarse ? '탈것을 고르세요. 구름은 점프 버튼을 누르고 있으면 날아올라요.' : '탈것을 고르세요. Shift 로 더 빨리, 구름은 Space 를 누르고 있으면 날아오르고 Shift 로 내려가요.' }),
+    grid,
+    mount ? el('div', { class: 'row end', style: 'margin-top:12px' }, off) : null,
+  );
+}
+
 /* ---------------------------------------------- 텔레포트 */
 let snapCamera = false;
 
@@ -558,6 +629,7 @@ $('btnMusic').addEventListener('click', toggleMusic);
 $('btnElf').addEventListener('click', openElfModal);
 $('btnHelp').addEventListener('click', openHelp);
 $('btnTeleport').addEventListener('click', openTeleport);
+$('btnMount').addEventListener('click', openMounts);
 $('btnQuality').addEventListener('click', () => {
   lowQuality = !lowQuality;
   store.set('lowQuality', lowQuality);
@@ -620,36 +692,76 @@ function updatePlayer(dt) {
   if (len > 1) { ix /= len; iy /= len; }
   fwd.set(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw));
   right.set(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw));
+  if (mount && minigames.active) setMount(null);
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joy.x, joy.y) > 0.95;
-  const speed = run ? 9 : 5.2;
+  const speed = mount ? (run && !mount.fly ? mount.run : mount.speed) : run ? 9 : 5.2;
   tmp.copy(fwd).multiplyScalar(iy).addScaledVector(right, ix).multiplyScalar(speed);
-  const k = 1 - Math.exp(-dt * (player.grounded ? 12 : 3));
+  const k = 1 - Math.exp(-dt * (mount ? mount.accel : player.grounded || mount?.fly ? 12 : 3));
   player.vel.x += (tmp.x - player.vel.x) * k;
   player.vel.z += (tmp.z - player.vel.z) * k;
   const before = player.pos.clone();
   player.pos.x += player.vel.x * dt;
   player.pos.z += player.vel.z * dt;
-  collide(player.pos, 0.45);
+  const groundHere = heightAt(player.pos.x, player.pos.z);
+  // 구름을 타고 높이 날면 건물 위를 지나간다
+  if (!(mount?.fly && player.pos.y - groundHere > 5)) collide(player.pos, mount ? 0.8 : 0.45);
 
   const ground = heightAt(player.pos.x, player.pos.z);
-  player.vy -= 22 * dt;
-  player.pos.y += player.vy * dt;
+  if (mount?.fly) {
+    const up = (keys.has('Space') || jumpHeld) && started && !isModalOpen();
+    const down = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const wantVy = up ? 6.5 : down ? -7 : -1.8;
+    player.vy += (wantVy - player.vy) * (1 - Math.exp(-dt * 4));
+    player.pos.y = Math.min(45, player.pos.y + player.vy * dt);
+    player.grounded = player.pos.y <= ground + 0.01;
+  } else {
+    player.vy -= 22 * dt;
+    player.pos.y += player.vy * dt;
+  }
   if (player.pos.y <= ground) {
     if (!player.grounded && player.vy < -4) audio.step();
     player.pos.y = ground;
     player.vy = 0;
     player.grounded = true;
+    player.airJumps = 0;
   }
 
   const hs = Math.hypot(player.vel.x, player.vel.z);
   if (hs > 0.3) player.facing = lerpAngle(player.facing, Math.atan2(player.vel.x, player.vel.z), 1 - Math.exp(-dt * 12));
   elf.position.copy(player.pos);
   elf.rotation.y = player.facing;
-  animateElf(elf, dt, Math.min(1, hs / 5.2), !player.grounded);
+  if (player.flip > 0 && !mount) {
+    player.flip = Math.max(0, player.flip - dt * 2.4);
+    elf.rotation.x = (1 - player.flip) * Math.PI * 2;
+    elf.position.y += Math.sin((1 - player.flip) * Math.PI) * 0.5;
+  } else {
+    elf.rotation.x = 0;
+    if (player.grounded) player.flip = 0;
+  }
+  if (mount) {
+    // 탈것 위에 앉은 자세
+    elf.position.y += mount.seat + (mount.fly ? Math.sin(clock.elapsedTime * 2) * 0.05 : 0);
+    animateElf(elf, dt, 0, false);
+    const u = elf.userData;
+    u.legs[0].rotation.x = u.legs[1].rotation.x = -1.35;
+    u.arms[0].rotation.x = u.arms[1].rotation.x = -0.7;
+    u.body.position.y = 0;
+    mount.group.position.copy(player.pos);
+    if (mount.fly) mount.group.position.y += Math.sin(clock.elapsedTime * 2) * 0.05;
+    mount.group.rotation.y = player.facing;
+    mount.group.rotation.z = mount.id === 'sled' ? THREE.MathUtils.clamp((player.vel.x * Math.cos(player.facing) - player.vel.z * Math.sin(player.facing)) * -0.03, -0.25, 0.25) : 0;
+    mount.animate(clock.elapsedTime, hs);
+    if (mount.id === 'sled' && hs > 4 && player.grounded && Math.random() < 0.6) {
+      effects.sparkle(player.pos.clone().addScaledVector(new THREE.Vector3(Math.sin(player.facing), 0, Math.cos(player.facing)), -1).setY(player.pos.y + 0.2), new THREE.Color(1.1, 1.15, 1.3), 3);
+    }
+    if (mount.fly && hs > 1 && Math.random() < 0.5) effects.sparkle(player.pos.clone().setY(player.pos.y + 0.2), new THREE.Color(2.4, 2.1, 1.2), 1);
+  } else {
+    animateElf(elf, dt, Math.min(1, hs / 5.2), !player.grounded);
+  }
 
-  if (player.grounded) {
+  if (player.grounded && mount?.id !== 'sled') {
     player.stepDist += before.distanceTo(player.pos);
-    if (player.stepDist > (run ? 1.6 : 1.1)) { player.stepDist = 0; audio.step(); }
+    if (player.stepDist > (mount ? 2.2 : run ? 1.6 : 1.1)) { player.stepDist = 0; audio.step(); }
   }
 
   // 가까운 상호작용 지점
@@ -720,6 +832,11 @@ function updateCamera(dt) {
   }
   if (snapCamera) { camera.position.copy(desired); snapCamera = false; }
   camera.position.lerp(desired, 1 - Math.exp(-dt * 10));
+  // 큰 마법이 터지면 화면이 흔들린다
+  if (cam.shake > 0) {
+    camera.position.add(tmp.set((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(cam.shake * 0.6));
+    cam.shake = Math.max(0, cam.shake - dt * 2.2);
+  }
   camera.lookAt(cam.target);
 }
 

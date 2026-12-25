@@ -8,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 
 export const MINIGAMES = {
   gifts: { title: '🎁 선물 받기', rule: '하늘에서 떨어지는 선물 아래로 달려가 받으세요. 바닥의 동그라미가 떨어질 자리예요. 금 선물 +5, 선물 +1, 석탄 −3. 제한 시간 40초!' },
+  boss: { title: '👹 트리 마왕', rule: '구슬을 깨우면 트리가 마왕으로 변해요! 클릭·탭·F 로 눈덩이를 던지고, 1·2·3 마법(얼음 창·별빛 폭발·눈꽃 방패)으로 싸우세요. 날아오는 불덩이와 바닥의 붉은 원(불씨 비)을 피하세요. 하트 5개, 제한 시간 2분.' },
   duel: { title: '⚔️ 눈싸움 결투', rule: '요정과 1:1 눈싸움! 클릭·탭 또는 F 키로 눈덩이를 던지고, WASD로 옆으로 피하거나 Space로 점프해서 피하세요. 가로등 뒤에 숨을 수도 있어요. 하트 5개를 먼저 다 잃으면 져요. 제한 시간 90초.' },
   snowball: { title: '☃️ 눈덩이 과녁', rule: '화면을 클릭(탭)한 곳으로 눈덩이가 날아가요. 과녁 가운데일수록 점수가 높아요 (3·2·1점). 눈덩이 20개, 제한 시간 45초!' },
 };
@@ -22,6 +23,14 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     hud.hidden = false;
     $('mgTitle').textContent = MINIGAMES[game.kind].title;
     const hearts = (n) => '❤'.repeat(Math.max(0, n)) + '♡'.repeat(Math.max(0, 5 - n));
+    if (game.kind === 'boss') {
+      const filled = Math.ceil((game.bossHp / BOSS_HP) * 10);
+      $('mgScore').textContent = `나 ${hearts(game.hp)}  ·  마왕 ${'■'.repeat(Math.max(0, filled))}${'□'.repeat(10 - Math.max(0, filled))}`;
+      $('mgTime').textContent = game.phase === 'fight' ? `${Math.ceil(game.fightTime)}초` : '';
+      $('mgCount').textContent = game.phase === 'count' ? (game.phaseT < 2 ? String(3 - Math.floor(game.phaseT * 1.5)) : '싸워라!') : game.phase === 'rise' && game.phaseT > 2.5 ? '마왕이 깨어났다!' : '';
+      $('mgCount').hidden = !$('mgCount').textContent;
+      return;
+    }
     $('mgScore').textContent = game.kind === 'duel' ? `나 ${hearts(game.hp)}  vs  ${hearts(game.foeHp)} ${game.foe.name}` : `${game.score}점`;
     const extra = game.kind === 'snowball' ? ` · 눈덩이 ${game.balls}` : '';
     $('mgTime').textContent = game.count > 0 ? '' : `${Math.ceil(game.time)}초${extra}`;
@@ -37,6 +46,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
 
   function intro(kind) {
     if (kind === 'duel') return duelIntro();
+    if (kind === 'boss') return bossIntro();
     const best = store.get(`best.${kind}`, 0);
     const go = el('button', { class: 'btn-primary', type: 'button', text: '시작하기' });
     go.addEventListener('click', () => { closeModal(); start(kind); });
@@ -52,6 +62,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     game = { kind, score: 0, time: kind === 'gifts' ? 40 : kind === 'duel' ? 90 : 45, count: 3.99, items: [], spawn: 0, balls: 20 };
     if (kind === 'gifts') startGifts();
     else if (kind === 'duel') startDuel(opt);
+    else if (kind === 'boss') startBoss();
     else startSnowball();
     setHud();
   }
@@ -64,6 +75,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     setHud();
     if (quit) return;
     if (g.kind === 'duel') return duelResult(g);
+    if (g.kind === 'boss') return bossResult(g);
     const key = `best.${g.kind}`;
     const best = store.get(key, 0);
     const record = g.score > best;
@@ -90,6 +102,15 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     for (const t of g.targets || []) scene.remove(t.g);
     for (const b of g.snowballs || []) scene.remove(b.mesh);
     for (const b of g.shots || []) scene.remove(b.mesh);
+    for (const f of g.fireballs || []) scene.remove(f.mesh);
+    for (const m of g.markers || []) scene.remove(m.mesh);
+    if (g.kind === 'boss') {
+      world.setDemon(0);
+      world.panic = false;
+      cam.lookUp = 0;
+      cam.pitch = 0.3;
+      audio.duck(false);
+    }
     if (g.foe) {
       g.foe.npc.dueling = false;
       g.foe.npc.wait = 1.5;
@@ -239,7 +260,7 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
       let remove = false;
       if (Math.hypot(hx, hz) < 0.55 && p.y > target.y + 0.1 && p.y < target.y + 2.1) {
         if (b.owner === 'me') game.foeHp--;
-        else game.hp--;
+        else if (!hurtPlayer(p)) { scene.remove(b.mesh); game.shots.splice(i, 1); continue; }
         effects.sparkle(p, b.owner === 'me' ? new THREE.Color(2.4, 1.8, 0.6) : new THREE.Color(2.2, 0.5, 0.5), 40);
         audio.blip(b.owner === 'me' ? 'great' : 'bad');
         const push = b.v.clone().setY(0).normalize().multiplyScalar(0.6);
@@ -515,6 +536,366 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
     audio.whoosh();
   }
 
+  /* ------------------------------------------------ 마법 */
+  // 어디서나 쓸 수 있고, 결투·보스전에서는 실제로 피해를 준다
+  const SPELLS = [
+    { id: 'ice', name: '얼음 창', icon: '❄️', cd: 3 },
+    { id: 'star', name: '별빛 폭발', icon: '⭐', cd: 10 },
+    { id: 'shield', name: '눈꽃 방패', icon: '🛡️', cd: 12 },
+  ];
+  const spellCd = [0, 0, 0];
+  const spells = [];
+  let shieldT = 0;
+  const iceGeo = new THREE.ConeGeometry(0.14, 1.1, 8).rotateX(Math.PI / 2);
+  const iceMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 2.6, 4.0) });
+  const shield = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.35, 2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.8, 1.4), transparent: true, opacity: 0.28, wireframe: false, depthWrite: false, blending: THREE.AdditiveBlending }),
+  );
+  const shieldWire = new THREE.Mesh(shield.geometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 1.8, 3), wireframe: true, transparent: true, opacity: 0.5, depthWrite: false }));
+  shield.add(shieldWire);
+  shield.visible = false;
+  scene.add(shield);
+  const ringGeo = new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2);
+
+  function currentTarget() {
+    if (game?.kind === 'duel' && game.count <= 0) {
+      const p = game.foe.elf.position;
+      return { pos: new THREE.Vector3(p.x, 1.1, p.z), kind: 'duel' };
+    }
+    if (game?.kind === 'boss' && game.phase === 'fight') return { pos: new THREE.Vector3(0, 10, 0), kind: 'boss' };
+    return null;
+  }
+
+  function cast(i) {
+    if (spellCd[i] > 0) return false;
+    const sp = SPELLS[i];
+    spellCd[i] = sp.cd;
+    const target = currentTarget();
+    const origin = player.pos.clone().setY(player.pos.y + 1.5);
+    if (sp.id === 'ice') {
+      let dir;
+      if (target) dir = target.pos.clone().sub(origin).normalize();
+      else dir = new THREE.Vector3(Math.sin(player.facing), 0.05, Math.cos(player.facing)).normalize();
+      setFacing(Math.atan2(dir.x, dir.z));
+      const mesh = new THREE.Mesh(iceGeo, iceMat);
+      mesh.position.copy(origin);
+      mesh.lookAt(origin.clone().add(dir));
+      scene.add(mesh);
+      spells.push({ mesh, v: dir.multiplyScalar(30), life: 1.6 });
+      audio.blip('great');
+      audio.whoosh();
+    } else if (sp.id === 'star') {
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.3, 0.8), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      ring.position.copy(player.pos).setY(player.pos.y + 0.2);
+      scene.add(ring);
+      spells.push({ ring, t: 0 });
+      for (let k = 0; k < 6; k++) effects.sparkle(origin.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3)), new THREE.Color(3, 2.4, 0.9), 40);
+      audio.magic();
+      if (target?.kind === 'boss' && Math.hypot(player.pos.x, player.pos.z) < 12) damageBoss(5, origin.clone().lerp(target.pos, 0.6));
+      if (target?.kind === 'duel' && target.pos.distanceTo(origin) < 7.5) {
+        game.foeHp--;
+        game.foe.elf.position.add(target.pos.clone().sub(origin).setY(0).normalize().multiplyScalar(2.5));
+        effects.sparkle(target.pos, new THREE.Color(3, 2.4, 0.9), 80);
+      }
+    } else {
+      shieldT = 4;
+      audio.chime();
+    }
+    return true;
+  }
+
+  // 방패가 있으면 막고 false 를 돌려준다
+  function hurtPlayer(at) {
+    if (shieldT > 0) {
+      effects.sparkle(at, new THREE.Color(0.8, 1.8, 3), 30);
+      audio.blip('good');
+      return false;
+    }
+    game.hp--;
+    return true;
+  }
+
+  function updateSpells(dt) {
+    for (let i = 0; i < 3; i++) spellCd[i] = Math.max(0, spellCd[i] - dt);
+    shieldT = Math.max(0, shieldT - dt);
+    shield.visible = shieldT > 0;
+    if (shield.visible) {
+      shield.position.copy(player.pos).setY(player.pos.y + 1.1);
+      shield.rotation.y += dt * 1.5;
+      shield.material.opacity = 0.22 + Math.sin(performance.now() / 120) * 0.05 * (shieldT < 1 ? 3 : 1);
+    }
+    for (let i = spells.length - 1; i >= 0; i--) {
+      const s = spells[i];
+      if (s.ring) {
+        s.t += dt;
+        s.ring.scale.setScalar(1 + s.t * 18);
+        s.ring.material.opacity = Math.max(0, 1 - s.t / 0.6);
+        if (s.t > 0.6) { scene.remove(s.ring); spells.splice(i, 1); }
+        continue;
+      }
+      s.life -= dt;
+      s.mesh.position.addScaledVector(s.v, dt);
+      effects.sparkle(s.mesh.position, new THREE.Color(0.8, 1.8, 3), 2);
+      const p = s.mesh.position;
+      let hit = false;
+      if (game?.kind === 'boss' && game.phase === 'fight' && bossHitTest(p)) {
+        damageBoss(2, p);
+        hit = true;
+      } else if (game?.kind === 'duel' && game.count <= 0) {
+        const f = game.foe.elf.position;
+        if (Math.hypot(p.x - f.x, p.z - f.z) < 0.7 && p.y > f.y && p.y < f.y + 2.2) {
+          game.foeHp--;
+          effects.sparkle(p, new THREE.Color(0.8, 1.8, 3), 60);
+          audio.blip('great');
+          hit = true;
+        }
+      }
+      if (hit || s.life <= 0 || p.y < 0) {
+        if (!hit) effects.sparkle(p, new THREE.Color(0.8, 1.8, 3), 20);
+        scene.remove(s.mesh);
+        spells.splice(i, 1);
+      }
+    }
+    // 마법 버튼 쿨타임 표시
+    SPELLS.forEach((sp, i) => {
+      const b = magicBtns[i];
+      if (!b) return;
+      b.style.setProperty('--cd', spellCd[i] > 0 ? `${(spellCd[i] / sp.cd) * 100}%` : '0%');
+      b.classList.toggle('ready', spellCd[i] <= 0);
+    });
+  }
+
+  const magicBtns = [...document.querySelectorAll('#magicBar button')];
+  magicBtns.forEach((b, i) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cast(i); }));
+
+  /* ------------------------------------------------ 트리 마왕 보스전 */
+  const BOSS_HP = 30;
+  const fireGeo = new THREE.SphereGeometry(0.45, 14, 10);
+  const fireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 1.3, 0.2) });
+  const warnGeo = new THREE.RingGeometry(0.9, 1.3, 32).rotateX(-Math.PI / 2);
+
+  function bossIntro() {
+    const wins = store.get('bossWins', 0);
+    const go = el('button', { class: 'btn-primary', type: 'button', text: '구슬 깨우기' });
+    go.addEventListener('click', () => { closeModal(); start('boss'); });
+    const no = el('button', { class: 'btn-ghost', type: 'button', text: '그만두기' });
+    no.addEventListener('click', closeModal);
+    openModal(
+      el('h2', { text: '🔮 마왕의 구슬' }),
+      el('p', { class: 'lead', text: '구슬 안에서 무언가 꿈틀거려요… 깨우면 크리스마스 트리가 어둠의 트리 마왕으로 변해요!' }),
+      el('p', { class: 'lead', text: MINIGAMES.boss.rule }),
+      el('p', { class: 'lead', text: wins ? `🏆 마왕을 ${wins}번 물리쳤어요` : '🏆 아직 마왕을 물리친 적이 없어요' }),
+      el('div', { class: 'row end' }, no, go),
+    );
+  }
+
+  function startBoss() {
+    Object.assign(game, {
+      time: Infinity, count: 0, phase: 'rise', phaseT: 0, hp: 5, bossHp: BOSS_HP,
+      shots: [], fireballs: [], markers: [], cd: 0, atk: 3, rainT: 9, fightTime: 120, roared: false,
+    });
+    world.panic = true;
+    for (const n of npcs) {
+      const a = Math.atan2(n.elf.position.z, n.elf.position.x);
+      n.target.set(Math.cos(a) * 25, 0, Math.sin(a) * 25);
+      n.wait = 0;
+    }
+    cam.lookUp = 4;
+    cam.pitch = 0.1;
+    cam.dist = 10;
+    audio.duck(true);
+    audio.rumble(4.5);
+    game.update = updateBoss;
+  }
+
+  function bossHitTest(p) {
+    if (p.y < 1.5 || p.y > world.demon.top + 1) return false;
+    return Math.hypot(p.x, p.z) < world.demon.radiusAt(p.y) + 0.4;
+  }
+
+  function damageBoss(n, at) {
+    game.bossHp = Math.max(0, game.bossHp - n);
+    world.demon.hurt();
+    effects.sparkle(at, new THREE.Color(3, 2.2, 0.8), 30 + n * 15);
+    audio.blip('great');
+  }
+
+  function bossFireball(from, to, speed = 15) {
+    const T = Math.max(0.5, from.distanceTo(to) / speed);
+    const v = to.clone().sub(from).divideScalar(T);
+    v.y += 0.5 * G * 0.6 * T;
+    const mesh = new THREE.Mesh(fireGeo, fireMat);
+    mesh.position.copy(from);
+    scene.add(mesh);
+    game.fireballs.push({ mesh, v, g: G * 0.6 });
+  }
+
+  function keepInRing(p) {
+    const r = Math.hypot(p.x, p.z);
+    const min = 6.6, max = 14.4;
+    if (r < min && r > 1e-4) p.multiplyScalar(min / r);
+    else if (r > max) p.multiplyScalar(max / r);
+    p.y = Math.max(p.y, 0);
+  }
+
+  function updateBoss(dt, t) {
+    game.phaseT += dt;
+    const demon = world.demon;
+    const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+    if (game.phase === 'rise') {
+      const k = smooth(game.phaseT / 4.5);
+      world.setDemon(k, game.phaseT < 4.5 ? 1 - k * 0.6 : 0, t);
+      if (!game.roared && game.phaseT > 2.6) { game.roared = true; audio.roar(); demon.state.mouth = 1; demon.state.attack = 1; }
+      if (game.phaseT > 5) { game.phase = 'count'; game.phaseT = 0; }
+    } else if (game.phase === 'count') {
+      world.setDemon(1, 0, t);
+      if (game.phaseT > 2.6) { game.phase = 'fight'; game.phaseT = 0; }
+    } else if (game.phase === 'fight') {
+      game.fightTime -= dt;
+      game.cd -= dt;
+      // 카메라는 마왕 쪽을 본다
+      let dy = Math.atan2(player.pos.x, player.pos.z) - cam.yaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      cam.yaw += dy * (1 - Math.exp(-dt * 4));
+      if (Math.hypot(player.vel.x, player.vel.z) < 0.5) setFacing(Math.atan2(-player.pos.x, -player.pos.z));
+      demon.faceTo(player.pos.x, player.pos.z);
+      const rage = 1 - game.bossHp / BOSS_HP;
+      // 불덩이
+      game.atk -= dt;
+      if (game.atk <= 0) {
+        const from = demon.mouthPosition().clone();
+        const lead = player.vel.clone().multiplyScalar(0.5);
+        const to = player.pos.clone().add(lead).add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 1, (Math.random() - 0.5) * 1.6));
+        bossFireball(from, to);
+        if (rage > 0.5) bossFireball(from, to.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4)));
+        demon.state.mouth = 1;
+        demon.state.attack = 0.6;
+        audio.whoosh();
+        game.atk = 2.0 - rage * 0.9 + Math.random() * 0.4;
+      }
+      // 불씨 비: 붉은 원이 뜨고 잠시 뒤 불덩이가 떨어진다
+      game.rainT -= dt;
+      if (game.rainT <= 0) {
+        for (let k = 0; k < 5 + Math.floor(rage * 4); k++) {
+          const a = Math.random() * TAU, r = Math.random() * 4.5;
+          const pos = new THREE.Vector3(player.pos.x + Math.cos(a) * r, 0.06, player.pos.z + Math.sin(a) * r);
+          keepInRing(pos);
+          pos.y = 0.06;
+          const mesh = new THREE.Mesh(warnGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 0.25, 0.05), transparent: true, opacity: 0.3, depthWrite: false }));
+          mesh.position.copy(pos);
+          scene.add(mesh);
+          game.markers.push({ mesh, pos, t: 0, delay: 1.3 + k * 0.12 });
+        }
+        demon.state.attack = 1;
+        audio.roar();
+        game.rainT = 9 - rage * 3;
+      }
+      for (let i = game.markers.length - 1; i >= 0; i--) {
+        const m = game.markers[i];
+        m.t += dt;
+        m.mesh.material.opacity = 0.3 + 0.6 * Math.abs(Math.sin(m.t * 10));
+        m.mesh.scale.setScalar(1 + Math.min(1, m.t / m.delay) * 0.3);
+        if (m.t >= m.delay) {
+          const mesh = new THREE.Mesh(fireGeo, fireMat);
+          mesh.position.set(m.pos.x, 22, m.pos.z);
+          scene.add(mesh);
+          game.fireballs.push({ mesh, v: new THREE.Vector3(0, -26, 0), g: 0, splash: m.mesh });
+          game.markers.splice(i, 1);
+        }
+      }
+      // 내 눈덩이
+      for (let i = game.shots.length - 1; i >= 0; i--) {
+        const b = game.shots[i];
+        b.v.y -= G * dt;
+        b.mesh.position.addScaledVector(b.v, dt);
+        const p = b.mesh.position;
+        if (bossHitTest(p)) {
+          damageBoss(1, p);
+          scene.remove(b.mesh);
+          game.shots.splice(i, 1);
+        } else if (p.y < 0.05) {
+          effects.sparkle(p.setY(0.1), new THREE.Color(0.9, 0.95, 1.1), 10);
+          scene.remove(b.mesh);
+          game.shots.splice(i, 1);
+        }
+      }
+      if (game.hp <= 0 || game.fightTime <= 0) { game.phase = 'lose'; game.phaseT = 0; audio.roar(); }
+      else if (game.bossHp <= 0) { game.phase = 'win'; game.phaseT = 0; audio.rumble(3); }
+    } else {
+      // 승리: 마왕이 빛을 내며 사라지고 트리가 돌아온다 / 패배: 웃으며 잠든다
+      const k = 1 - smooth((game.phaseT - 0.8) / 2.4);
+      world.setDemon(k, game.phase === 'win' ? 0.8 * k : 0, t);
+      if (game.phase === 'win' && Math.random() < 0.5) {
+        effects.sparkle(new THREE.Vector3((Math.random() - 0.5) * 8, 2 + Math.random() * 16, (Math.random() - 0.5) * 8), new THREE.Color(3, 2.4, 0.9), 40);
+      }
+      if (game.phase === 'lose') demon.state.mouth = 1;
+      if (game.phaseT > 3.6) { game.result = game.phase; game.time = 0; }
+    }
+    // 불덩이 비행 (모든 단계)
+    for (let i = game.fireballs.length - 1; i >= 0; i--) {
+      const f = game.fireballs[i];
+      f.v.y -= f.g * dt;
+      f.mesh.position.addScaledVector(f.v, dt);
+      const p = f.mesh.position;
+      if (Math.random() < 0.7) effects.sparkle(p, new THREE.Color(3, 0.9, 0.15), 2);
+      let done = false;
+      if (game.phase === 'fight' && Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 0.85 && p.y > player.pos.y && p.y < player.pos.y + 2.2) {
+        if (hurtPlayer(p)) {
+          effects.sparkle(p, new THREE.Color(3, 0.6, 0.1), 50);
+          audio.blip('bad');
+          player.pos.add(f.v.clone().setY(0).normalize().multiplyScalar(0.8));
+        }
+        done = true;
+      } else if (p.y < 0.1) {
+        effects.sparkle(p.setY(0.2), new THREE.Color(3, 0.8, 0.1), 26);
+        done = true;
+      }
+      if (done) {
+        scene.remove(f.mesh);
+        if (f.splash) scene.remove(f.splash);
+        game.fireballs.splice(i, 1);
+      }
+    }
+    if (game.phase === 'fight' || game.phase === 'count') keepInRing(player.pos);
+  }
+
+  function bossThrow() {
+    if (!game || game.kind !== 'boss' || game.phase !== 'fight' || game.cd > 0) return;
+    const to = new THREE.Vector3((Math.random() - 0.5) * 2, 9 + Math.random() * 3, (Math.random() - 0.5) * 2);
+    const from = player.pos.clone().setY(player.pos.y + 1.6);
+    const T = Math.max(0.4, from.distanceTo(to) / 16);
+    const v = to.clone().sub(from).divideScalar(T);
+    v.y += 0.5 * G * T;
+    const mesh = new THREE.Mesh(shotGeo, shotMat);
+    mesh.position.copy(from);
+    scene.add(mesh);
+    game.shots.push({ mesh, v });
+    game.cd = 0.4;
+    audio.whoosh();
+  }
+
+  function bossResult(g) {
+    const win = g.result === 'win';
+    if (win) {
+      store.set('bossWins', store.get('bossWins', 0) + 1);
+      const used = Math.round(120 - g.fightTime);
+      const best = store.get('bossBest', 0);
+      if (!best || used < best) store.set('bossBest', used);
+      effects.fireworksShow(new THREE.Vector3(0, 0, 0));
+    }
+    const again = el('button', { class: 'btn-primary', type: 'button', text: '다시 도전' });
+    again.addEventListener('click', () => { closeModal(); start('boss'); });
+    const close = el('button', { class: 'btn-ghost', type: 'button', text: '닫기' });
+    close.addEventListener('click', closeModal);
+    openModal(
+      el('h2', { text: win ? '🎉 마왕을 물리쳤어요!' : '😵 마왕에게 졌어요…' }),
+      el('p', { class: 'lead', style: 'text-align:center', text: win ? `크리스마스 트리가 돌아왔어요! (${Math.round(120 - g.fightTime)}초 만에 승리)` : '마왕은 다시 잠들었어요. 마법을 잘 써서 다시 도전해 보세요!' }),
+      el('p', { class: 'lead', style: 'text-align:center', text: `🏆 지금까지 ${store.get('bossWins', 0)}번 승리${store.get('bossBest', 0) ? ` · 최단 ${store.get('bossBest', 0)}초` : ''}` }),
+      el('div', { class: 'row end' }, close, again),
+    );
+  }
+
   /* ------------------------------------------------ 루프 */
   return {
     get active() { return !!game; },
@@ -525,14 +906,17 @@ export function createMinigames({ scene, camera, world, player, cam, effects, au
         return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
       });
     },
-    get locksMovement() { return game?.kind === 'snowball'; },
+    get locksMovement() { return game?.kind === 'snowball' || (game?.kind === 'boss' && game.phase === 'rise'); },
+    cast,
     intro,
     quit: () => finish(true),
     tap(x, y) {
       if (game?.kind === 'snowball') throwAt(x, y);
       else if (game?.kind === 'duel') playerThrow();
+      else if (game?.kind === 'boss') bossThrow();
     },
     update(dt, t) {
+      updateSpells(dt);
       if (!game) return;
       if (game.count > 0) {
         const before = Math.ceil(game.count);

@@ -178,6 +178,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' || e.code === 'Enter') doAction();
   if (e.code === 'KeyM') toggleMusic();
   if (e.code === 'KeyF') minigames.tap();
+  if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') minigames.cast(Number(e.code.slice(-1)) - 1);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -285,6 +286,7 @@ function doAction() {
     case 'gifts':
     case 'snowball':
     case 'duel':
+    case 'boss':
       return minigames.intro(activeSpot.id);
     case 'sleigh': {
       world.ringBell();
@@ -604,7 +606,8 @@ function updateNpcs(dt, t) {
       n.wait -= dt;
       animateElf(e, dt, 0);
       if (n.wait <= 0) {
-        const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * 14;
+        // 마왕이 깨어나 있으면 광장 바깥쪽으로 도망친다
+        const a = Math.random() * Math.PI * 2, r = world.panic ? 23 + Math.random() * 4 : 8 + Math.random() * 14;
         n.target.set(Math.cos(a) * r, 0, Math.sin(a) * r);
       }
       continue;
@@ -612,7 +615,7 @@ function updateNpcs(dt, t) {
     tmp.subVectors(n.target, e.position).setY(0);
     const d = tmp.length();
     if (d < 0.4) { n.wait = 2 + Math.random() * 5; continue; }
-    tmp.multiplyScalar(n.speed / d);
+    tmp.multiplyScalar((world.panic ? 4.2 : n.speed) / d);
     e.position.addScaledVector(tmp, dt);
     collide(e.position, 0.4);
     e.rotation.y = lerpAngle(e.rotation.y, Math.atan2(tmp.x, tmp.z), 1 - Math.exp(-dt * 8));
@@ -624,7 +627,7 @@ const introFrom = new THREE.Vector3(26, 34, 62);
 const desired = new THREE.Vector3();
 
 function updateCamera(dt) {
-  cam.target.lerp(tmp.set(player.pos.x, player.pos.y + 1.5, player.pos.z), 1 - Math.exp(-dt * 10));
+  cam.target.lerp(tmp.set(player.pos.x, player.pos.y + 1.5 + (cam.lookUp || 0), player.pos.z), 1 - Math.exp(-dt * 6));
   const cp = Math.cos(cam.pitch);
   desired.set(
     cam.target.x + Math.sin(cam.yaw) * cp * cam.dist,

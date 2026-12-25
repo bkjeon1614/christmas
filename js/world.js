@@ -173,7 +173,7 @@ function sphere(r, m, x = 0, y = 0, z = 0, parent, seg = 16) {
 
 /* ---------------------------------------------------------------- 하늘 */
 function makeSky() {
-  const uniforms = { uTime: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, uDemon: { value: 0 } };
   const m = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.BackSide,
@@ -188,6 +188,7 @@ function makeSky() {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uDemon;
       varying vec3 vDir;
       float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -228,8 +229,10 @@ function makeSky() {
             a += curtain;
             ac += curtain * mix(vec3(0.15, 1.0, 0.65), vec3(0.55, 0.3, 1.0), smoothstep(0.25, 0.7, y + fi * 0.08));
           }
-          col += ac * 0.55;
+          col += mix(ac, vec3(dot(ac, vec3(0.5))) * vec3(1.4, 0.12, 0.04), uDemon) * 0.55;
         }
+        // 마왕이 깨어나면 하늘이 핏빛으로
+        col = mix(col, vec3(col.r * 1.5 + 0.07 * (1.0 - y), col.g * 0.25, col.b * 0.3), uDemon);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -305,7 +308,7 @@ function makePlaza() {
 }
 
 /* ---------------------------------------------------------------- 나무 */
-function tierGeometry(R, H, seed, rnd, snowAmount = 0.28) {
+function tierGeometry(R, H, seed, rnd, snowAmount = 0.28, palette = ['#123f24', '#18532f', '#1f663a', '#2a7444'], snowColor = '#e4ecf8') {
   const g = new THREE.ConeGeometry(R, H, 30, 4);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -322,8 +325,8 @@ function tierGeometry(R, H, seed, rnd, snowAmount = 0.28) {
   const ng = g.toNonIndexed();
   const cnt = ng.attributes.position.count;
   const col = new Float32Array(cnt * 3);
-  const greens = ['#123f24', '#18532f', '#1f663a', '#2a7444'].map((c) => new THREE.Color(c));
-  const snow = new THREE.Color('#e4ecf8');
+  const greens = palette.map((c) => new THREE.Color(c));
+  const snow = new THREE.Color(snowColor);
   const py = ng.attributes.position;
   for (let f = 0; f < cnt / 3; f++) {
     const yy = (py.getY(f * 3) + py.getY(f * 3 + 1) + py.getY(f * 3 + 2)) / 3;
@@ -447,7 +450,7 @@ function makeChristmasTree(bulbs) {
   const light = new THREE.PointLight('#ffb867', 90, 34, 2);
   light.position.set(0, 7, 0);
   g.add(light);
-  return { group: g, star, top };
+  return { group: g, star, top, light };
 }
 
 /* ---------------------------------------------------------------- 지붕 */
@@ -943,6 +946,220 @@ function makeSnowFort() {
   return g;
 }
 
+/* ---------------------------------------------------------------- 어둠의 트리 마왕 (오리지널) */
+function makeTreeDemon(rnd) {
+  const g = new THREE.Group();
+  g.userData.dynamic = true;
+  const body = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, emissive: '#ff3010', emissiveIntensity: 0 });
+  const core = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.5, 0.08) });
+  const bone = new THREE.MeshStandardMaterial({ color: '#e3d6b8', roughness: 0.45 });
+  const boneTip = new THREE.MeshStandardMaterial({ color: '#2a1a14', roughness: 0.4 });
+  const bark = new THREE.MeshStandardMaterial({ color: '#1e130c', roughness: 0.9, flatShading: true });
+  const eyeM = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.6, 0.1) });
+  const fire = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 1.4, 0.2) });
+
+  cyl(1.2, 1.7, 3, 12, bark, 0, 1.5, 0, g);
+  const tiers = [];
+  for (let i = 0; i < 7; i++) {
+    const R = 6.6 - i * 0.84, H = 4.4 - i * 0.24, yb = 2.2 + i * 2.25;
+    const mesh = new THREE.Mesh(tierGeometry(R, H, i * 5.7 + 40, rnd, 0.3, ['#0b100c', '#121a10', '#1a120c', '#20100a'], '#5a1206'), body);
+    mesh.position.y = yb + H / 2;
+    mesh.castShadow = true;
+    g.add(mesh);
+    // 갈라진 틈 사이로 보이는 불씨
+    const c = new THREE.Mesh(new THREE.ConeGeometry(R * 0.86, H * 0.92, 14), core);
+    c.position.y = yb + H / 2 - 0.1;
+    g.add(c);
+    tiers.push({ R, H, yb });
+  }
+  const top = tiers[6].yb + tiers[6].H;
+  const radiusAt = (y) => tiers.reduce((m, t) => (y >= t.yb && y <= t.yb + t.H ? Math.max(m, t.R * (1 - (y - t.yb) / t.H)) : m), 0.5);
+  const surfZ = (x, y, off = 0.15) => Math.sqrt(Math.max(0.05, radiusAt(y) ** 2 - x * x)) + off;
+
+  // 얼굴
+  const face = new THREE.Group();
+  g.add(face);
+  const eyes = [];
+  for (const s of [1, -1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), eyeM);
+    e.scale.set(1.25, 0.55, 0.5);
+    e.position.set(s * 0.95, 12.3, surfZ(s * 0.95, 12.3, 0.05));
+    e.rotation.z = s * -0.25;
+    face.add(e);
+    eyes.push(e);
+    const brow = box(1.5, 0.28, 0.5, bark, s * 1.0, 12.95, surfZ(s * 1.0, 12.95, 0.1), face);
+    brow.rotation.z = s * 0.5;
+  }
+  const mouth = new THREE.Group();
+  mouth.position.set(0, 9.9, surfZ(0, 9.9, 0.1));
+  face.add(mouth);
+  const maw = new THREE.Mesh(new THREE.CircleGeometry(1.15, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.12, 0.02) }));
+  maw.scale.y = 0.55;
+  mouth.add(maw);
+  for (let i = 0; i < 7; i++) {
+    const x = -0.9 + i * 0.3;
+    const up = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.4, 6), bone);
+    up.rotation.x = Math.PI;
+    up.position.set(x, 0.45 - Math.abs(x) * 0.15, 0.05);
+    mouth.add(up);
+    if (i % 2 === 0) {
+      const dn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 6), bone);
+      dn.position.set(x + 0.15, -0.45 + Math.abs(x) * 0.15, 0.05);
+      mouth.add(dn);
+    }
+  }
+
+  // 휘감긴 뿔
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const s of [1, -1]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 1.1, 15.2, 0), new THREE.Vector3(s * 2.5, 16.3, 0.1), new THREE.Vector3(s * 3.6, 18.1, -0.3),
+      new THREE.Vector3(s * 3.7, 20.1, -1.0), new THREE.Vector3(s * 2.9, 21.4, -1.7), new THREE.Vector3(s * 2.0, 21.8, -2.2),
+    ]);
+    const pts = curve.getPoints(18);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const r0 = 0.5 * (1 - i / pts.length) + 0.06;
+      const r1 = 0.5 * (1 - (i + 1) / pts.length) + 0.06;
+      const len = a.distanceTo(b);
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len * 1.05, 10), i > pts.length - 5 ? boneTip : bone);
+      seg.position.copy(a).lerp(b, 0.5);
+      seg.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+      seg.castShadow = true;
+      g.add(seg);
+    }
+  }
+
+  // 불타는 왕관
+  const flames = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.1, 8), fire);
+    f.position.set(Math.cos(a) * 0.75, top + 0.5, Math.sin(a) * 0.75);
+    f.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
+    f.userData.phase = i * 1.7;
+    g.add(f);
+    flames.push(f);
+  }
+  const crown = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.12, 8, 24), new THREE.MeshStandardMaterial({ color: '#3a2a1a', metalness: 0.9, roughness: 0.35 }));
+  crown.rotation.x = Math.PI / 2;
+  crown.position.y = top;
+  g.add(crown);
+
+  // 가지 팔과 발톱
+  const arms = [];
+  for (const s of [1, -1]) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(s * 4.1, 7.6, 0.3);
+    g.add(shoulder);
+    const upper = cyl(0.32, 0.5, 3.6, 8, bark, s * 1.6, -0.6, 0, shoulder);
+    upper.rotation.z = s * 1.2;
+    const elbow = new THREE.Group();
+    elbow.position.set(s * 3.2, -1.3, 0);
+    shoulder.add(elbow);
+    const fore = cyl(0.22, 0.32, 3.0, 8, bark, 0, 1.2, 0.6, elbow);
+    fore.rotation.x = 0.5;
+    sphere(0.42, bark, 0, 0, 0, elbow, 10);
+    const hand = new THREE.Group();
+    hand.position.set(0, 2.5, 1.4);
+    elbow.add(hand);
+    for (let k = 0; k < 4; k++) {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.1, 1.0, 6), bone);
+      claw.position.set((k - 1.5) * 0.22, 0.45, 0);
+      claw.rotation.set(-0.3, 0, (k - 1.5) * -0.25);
+      hand.add(claw);
+    }
+    shoulder.userData.side = s;
+    arms.push({ shoulder, elbow });
+  }
+
+  // 몸을 감은 사슬
+  const links = 70;
+  const chain = new THREE.InstancedMesh(new THREE.TorusGeometry(0.2, 0.06, 6, 12), new THREE.MeshStandardMaterial({ color: '#2a2c34', metalness: 0.9, roughness: 0.35 }), links);
+  const d = new THREE.Object3D();
+  for (let i = 0; i < links; i++) {
+    const u = i / links;
+    const y = 3.5 + u * 10;
+    const a = u * TAU * 2.2;
+    const r = radiusAt(y) * 0.98 + 0.2;
+    d.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    d.rotation.set(i % 2 ? Math.PI / 2 : 0, -a, 0.4);
+    d.updateMatrix();
+    chain.setMatrixAt(i, d.matrix);
+  }
+  chain.castShadow = true;
+  g.add(chain);
+
+  const state = { mouth: 0, attack: 0, hurt: 0 };
+  const mouthWorld = new THREE.Vector3();
+  return {
+    group: g,
+    top,
+    state,
+    radiusAt,
+    mouthPosition() {
+      return mouth.getWorldPosition(mouthWorld);
+    },
+    faceTo(x, z) {
+      const want = Math.atan2(x - g.position.x, z - g.position.z);
+      let dy = want - g.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      g.rotation.y += dy * 0.08;
+    },
+    hurt() {
+      state.hurt = 1;
+    },
+    update(t, dt) {
+      state.hurt = Math.max(0, state.hurt - dt * 4);
+      state.attack = Math.max(0, state.attack - dt * 1.5);
+      body.emissiveIntensity = state.hurt * 1.8;
+      const breathe = 1 + Math.sin(t * 1.8) * 0.015;
+      for (const c of g.children) if (c.geometry?.type === 'ConeGeometry' && c.material === core) c.scale.set(breathe, 1, breathe);
+      mouth.scale.y = 0.6 + state.mouth * 1.3 + Math.sin(t * 3) * 0.08;
+      state.mouth = Math.max(0, state.mouth - dt * 2);
+      for (const e of eyes) e.scale.y = 0.55 * (Math.sin(t * 0.7) > 0.985 ? 0.1 : 1);
+      for (const f of flames) {
+        const k = 0.8 + Math.sin(t * 12 + f.userData.phase) * 0.25 + Math.sin(t * 7.3 + f.userData.phase * 2) * 0.15;
+        f.scale.set(1, k, 1);
+      }
+      for (const a of arms) {
+        const s = a.shoulder.userData.side;
+        a.shoulder.rotation.z = s * (Math.sin(t * 1.2 + s) * 0.08 + state.attack * 0.9);
+        a.shoulder.rotation.x = -state.attack * 0.6 + Math.sin(t * 0.9 + s) * 0.05;
+        a.elbow.rotation.x = Math.sin(t * 1.5 + s) * 0.1 - state.attack * 0.5;
+      }
+    },
+  };
+}
+
+function makeDarkOrb() {
+  const g = new THREE.Group();
+  const stone = mat('#3a3640', { roughness: 0.9, map: TEX.brick });
+  cyl(0.55, 0.7, 0.9, 8, stone, 0, 0.45, 0, g);
+  cyl(0.7, 0.7, 0.12, 8, stone, 0, 0.96, 0, g);
+  const holder = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 6, 16), mat('#2a2c34', { metalness: 0.9, roughness: 0.35 }));
+  holder.rotation.x = Math.PI / 2;
+  holder.position.y = 1.15;
+  g.add(holder);
+  const orbMat = new THREE.MeshStandardMaterial({ color: '#3a0505', emissive: '#ff2a10', emissiveIntensity: 2.2, roughness: 0.15, metalness: 0.2 });
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 18), orbMat);
+  orb.position.y = 1.55;
+  orb.userData.dynamic = true;
+  g.add(orb);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 0.3, 0.1) }));
+  ring.userData.dynamic = true;
+  ring.position.y = 1.55;
+  g.add(ring);
+  return {
+    group: g,
+    update(t) {
+      orbMat.emissiveIntensity = 1.6 + Math.sin(t * 2.4) * 0.8;
+      orb.position.y = 1.55 + Math.sin(t * 1.5) * 0.06;
+      ring.rotation.set(Math.sin(t * 0.7) * 0.6 + 1.2, t * 0.8, 0);
+    },
+  };
+}
+
 function makeMirror() {
   const g = new THREE.Group();
   const gold = mat('#e8b64a', { metalness: 1, roughness: 0.25 });
@@ -1230,7 +1447,8 @@ export function createWorld(scene, { lowQuality }) {
   scene.add(moonGlow);
 
   // 조명
-  scene.add(new THREE.HemisphereLight('#5468b8', '#1a1c34', 1.1));
+  const hemi = new THREE.HemisphereLight('#5468b8', '#1a1c34', 1.1);
+  scene.add(hemi);
   const moonLight = new THREE.DirectionalLight('#b4c6ff', 1.4);
   moonLight.position.copy(moonDir).multiplyScalar(90);
   moonLight.castShadow = true;
@@ -1252,7 +1470,11 @@ export function createWorld(scene, { lowQuality }) {
 
   // 크리스마스 트리
   const tree = makeChristmasTree(treeBulbs);
+  tree.group.userData.dynamic = true; // 마왕 변신 때 숨기므로 병합하지 않는다
   village.add(tree.group);
+  const demon = makeTreeDemon(rnd);
+  demon.group.visible = false;
+  scene.add(demon.group);
   colliders.push({ x: 0, z: 0, r: 5.2 });
 
   // 가로등과 전구 줄
@@ -1432,6 +1654,10 @@ export function createWorld(scene, { lowQuality }) {
   colliders.push({ x: p.x, z: p.z, r: 1.2 });
   p = addHotspot('duel', '⚔️ 미니게임: 눈싸움 결투', makeSnowFort(), 270, 8.6, 3.2, 3.4);
   colliders.push({ x: p.x, z: p.z, r: 0.9 });
+  const orb = makeDarkOrb();
+  p = addHotspot('boss', '🔮 마왕의 구슬', orb.group, 90, 8.6, 3.0, 3.2);
+  colliders.push({ x: p.x, z: p.z, r: 0.8 });
+  updaters.push(orb.update);
   {
     const s = labelSprite('🎄 트리 불빛 바꾸기');
     s.position.set(0, 4.2, 7.3);
@@ -1451,6 +1677,41 @@ export function createWorld(scene, { lowQuality }) {
   /* ----------------------------------------------------- 매 프레임 */
   let treeMode = 0;
   let bellSwing = 0;
+  let demonK = 0;
+  const DEMON_RED = new THREE.Color(1, 0.08, 0.03);
+  const base = {
+    fog: scene.fog ? scene.fog.color.clone() : null,
+    hemiSky: hemi.color.clone(),
+    hemiGround: hemi.groundColor.clone(),
+    moon: moonLight.color.clone(),
+  };
+  const RED_FOG = new THREE.Color().setRGB(0.16, 0.015, 0.01, THREE.LinearSRGBColorSpace);
+  const RED_SKY = new THREE.Color('#8a2a30');
+  const RED_GROUND = new THREE.Color('#2a0806');
+  const RED_MOON = new THREE.Color('#ff8a6a');
+  const TREE_WARM = new THREE.Color('#ffb867');
+  const TREE_RED = new THREE.Color('#ff2a0a');
+
+  // k: 0 = 크리스마스 트리, 1 = 마왕. shake: 흔들림 세기
+  function setDemon(k, shake = 0, t = 0) {
+    demonK = k;
+    sky.uniforms.uDemon.value = k;
+    if (base.fog && scene.fog) scene.fog.color.copy(base.fog).lerp(RED_FOG, k);
+    hemi.color.copy(base.hemiSky).lerp(RED_SKY, k);
+    hemi.groundColor.copy(base.hemiGround).lerp(RED_GROUND, k);
+    moonLight.color.copy(base.moon).lerp(RED_MOON, k);
+    tree.light.color.copy(TREE_WARM).lerp(TREE_RED, k);
+    tree.light.intensity = 90 + 300 * k;
+    const treeK = Math.min(1, k * 1.7);
+    tree.group.visible = treeK < 0.999;
+    tree.group.scale.set(1 - treeK * 0.6, Math.max(0.001, 1 - treeK), 1 - treeK * 0.6);
+    const jx = Math.sin(t * 47) * shake * 0.25, jz = Math.cos(t * 39) * shake * 0.25;
+    tree.group.position.set(jx, 0, jz);
+    const dk = Math.max(0, (k - 0.25) / 0.75);
+    demon.group.visible = dk > 0.001;
+    demon.group.scale.setScalar(0.35 + 0.65 * dk);
+    demon.group.position.set(jx, -7 * (1 - dk), jz);
+  }
   const treeY = treeBulbs.pos.map((p) => p.y / tree.top);
   const treeA = treeBulbs.pos.map((p) => Math.atan2(p.z, p.x) / TAU + 0.5);
   const treeModes = [
@@ -1467,7 +1728,8 @@ export function createWorld(scene, { lowQuality }) {
     tree.star.rotation.y = t * 0.6;
     const tm = treeModes[treeMode];
     treeBulbs.update((i, out, base, ph) => tm(i, out, base, ph, t));
-    bulbs.update((i, out, base, ph) => out.copy(base).multiplyScalar(0.62 + 0.38 * Math.sin(t * 1.6 + ph)));
+    bulbs.update((i, out, base, ph) => out.copy(base).lerp(DEMON_RED, demonK).multiplyScalar(0.62 + 0.38 * Math.sin(t * (1.6 + demonK * 6) + ph)));
+    if (demonK > 0) demon.update(t, dt);
     for (const u of updaters) u(t);
     for (const l of labels) l.position.y = l.userData.baseY + Math.sin(t * 2 + l.position.x) * 0.08;
     if (bellSwing > 0) {
@@ -1498,6 +1760,9 @@ export function createWorld(scene, { lowQuality }) {
     ringBell() {
       bellSwing = 1;
     },
+    setDemon,
+    demon,
+    panic: false,
     setShadowQuality(low) {
       moonLight.shadow.mapSize.setScalar(low ? 1024 : 4096);
       moonLight.shadow.map?.dispose();

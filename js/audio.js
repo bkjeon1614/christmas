@@ -54,6 +54,7 @@ export function createAudio() {
   let ctx = null;
   let comp, musicBus, sfxBus, reverb, noiseBuf;
   let musicOn = true;
+  let ducked = false;
   let timer = null;
   const seq = { song: 0, bar: 0, time: 0, events: null };
 
@@ -238,8 +239,48 @@ export function createAudio() {
     get musicOn() { return musicOn; },
     toggleMusic() {
       musicOn = !musicOn;
-      if (ctx) musicBus.gain.setTargetAtTime(musicOn ? 0.42 : 0, ctx.currentTime, 0.3);
+      if (ctx) musicBus.gain.setTargetAtTime(musicOn && !ducked ? 0.42 : 0, ctx.currentTime, 0.3);
       return musicOn;
+    },
+    // 보스전 동안 캐럴을 낮춘다
+    duck(on) {
+      ducked = on;
+      if (ctx) musicBus.gain.setTargetAtTime(musicOn && !on ? 0.42 : musicOn ? 0.04 : 0, ctx.currentTime, 0.5);
+    },
+    rumble(dur = 4) {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      noise(t, dur, { type: 'lowpass', freq: 160, sweep: 60, q: 1.2, vel: 0.7, dest: sfxBus });
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(42, t);
+      o.frequency.linearRampToValueAtTime(30, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + dur * 0.3);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g).connect(sfxBus);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    },
+    roar() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(95, t);
+      o.frequency.exponentialRampToValueAtTime(48, t + 1.5);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, t);
+      lp.frequency.exponentialRampToValueAtTime(250, t + 1.5);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.28, t + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+      o.connect(lp).connect(g).connect(sfxBus);
+      o.start(t);
+      o.stop(t + 1.7);
+      noise(t, 1.3, { type: 'bandpass', freq: 400, sweep: 150, q: 0.8, vel: 0.25, dest: sfxBus });
     },
     chime() {
       if (!ctx) return;
